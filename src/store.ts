@@ -1,4 +1,4 @@
-import { Api, ChromeStore, type Backend } from './api';
+import { LocalStore, ChromeStore, CloudStore, type Backend } from './api';
 import type { NavItem, Engine, Todo, Note, ClipboardItem, DnsEntry, ToolConfig, FrequentVisits } from './types';
 
 // 是否运行在 Chrome 扩展环境（有 chrome.storage 即为扩展）
@@ -6,7 +6,7 @@ export const isExtension: boolean =
     typeof (globalThis as any).chrome !== 'undefined' && !!(globalThis as any).chrome.storage;
 
 // 后端按运行环境自动选择：扩展走本地存储，web 走服务端 API
-export const api: Backend = isExtension ? new ChromeStore() : new Api();
+export const api: Backend = isExtension ? new ChromeStore() : (import.meta.env.PROD ? new CloudStore() : new LocalStore());
 
 export const state = {
     currentCategory: '常用',
@@ -77,24 +77,6 @@ function dispatch(type: string, key: string, data: any): void {
     handlers.forEach(h => h(type, key, data));
 }
 
-function initSSE(): void {
-    const evtSource = new EventSource('/api/sse');
-    evtSource.addEventListener('kv', (e) => {
-        const d = JSON.parse((e as MessageEvent).data);
-        handlers.forEach(h => h('kv', d.key, d.value));
-    });
-    evtSource.addEventListener('nav_change', (e) => {
-        dispatch('nav_change', '', JSON.parse((e as MessageEvent).data));
-    });
-    evtSource.addEventListener('engine_change', (e) => {
-        dispatch('engine_change', '', JSON.parse((e as MessageEvent).data));
-    });
-    evtSource.onerror = () => {
-        evtSource.close();
-        setTimeout(initSSE, 5000);
-    };
-}
-
 function initChromeSync(): void {
     const c = (globalThis as any).chrome;
     if (!c || !c.storage || !c.storage.onChanged) return;
@@ -111,7 +93,6 @@ function initChromeSync(): void {
 
 export function initSync(): void {
     if (isExtension) initChromeSync();
-    else initSSE();
 }
 
 // DNS 映射：把域名替换成内网 IP

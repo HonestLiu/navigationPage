@@ -96,11 +96,9 @@ function bindGlobalEvents(): void {
 }
 
 export async function init(): Promise<void> {
-    // 扩展版移除「文件互传（Drop）」入口与面板
-    if (isExtension) {
-        document.getElementById('airDropFab')?.remove();
-        document.getElementById('airDropPanel')?.remove();
-    }
+    // 文件互传需要服务端存储，静态网页不提供失效的上传入口。
+    document.getElementById('airDropFab')?.remove();
+    document.getElementById('airDropPanel')?.remove();
 
     // 加载持久化状态
     state.currentCategory = (await api.getKv('current_category')) || '常用';
@@ -202,7 +200,6 @@ export async function init(): Promise<void> {
     settings.initSettings();
     settings.applyToolsVisibility();
     wallpaper.initWallpaper();
-    if (!isExtension) airDrop.initAirDrop();
     initHitokoto();
     await initTools();
 }

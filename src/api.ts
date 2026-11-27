@@ -96,6 +96,99 @@ export class Api implements Backend {
     }
 }
 
+// Static site backend. All settings live in this browser; no server or API is required.
+export class LocalStore implements Backend {
+    private read<T>(key: string, fallback: T): T {
+        try { const value = localStorage.getItem(`navigation:${key}`); return value === null ? fallback : JSON.parse(value) as T; }
+        catch { return fallback; }
+    }
+    private write(key: string, value: unknown): void { localStorage.setItem(`navigation:${key}`, JSON.stringify(value)); }
+    async getKv(key: string): Promise<any> { return this.read(key, null); }
+    async setKv(key: string, value: any): Promise<void> { this.write(key, value); }
+    async getNavItems(): Promise<NavItem[]> { return this.read('nav', []); }
+    async saveNavItem(item: Partial<NavItem> & { id?: number }): Promise<NavItem> {
+        const items = await this.getNavItems();
+        const id = item.id ?? (items.length ? Math.max(...items.map(i => i.id)) + 1 : 1);
+        const saved = { ...item, id } as NavItem;
+        const index = items.findIndex(i => i.id === id);
+        if (index < 0) items.push(saved); else items[index] = saved;
+        this.write('nav', items); return saved;
+    }
+    async deleteNavItem(id: number): Promise<void> { this.write('nav', (await this.getNavItems()).filter(i => i.id !== id)); }
+    async reorderNavItems(ids: number[]): Promise<void> {
+        const items = await this.getNavItems(); const byId = new Map(items.map(i => [i.id, i]));
+        this.write('nav', ids.map(id => byId.get(id)).filter(Boolean));
+    }
+    async getEngines(): Promise<Engine[]> { return this.read('engines', []); }
+    async setEngines(engines: Engine[]): Promise<void> { this.write('engines', engines); }
+    async saveEngine(engine: Partial<Engine>): Promise<Engine> {
+        const list = await this.getEngines(); const saved = engine as Engine;
+        const index = list.findIndex(e => e.id === engine.id);
+        if (index < 0) list.push(saved); else list[index] = saved;
+        this.write('engines', list); return saved;
+    }
+    async updateEngine(id: string, engine: Partial<Engine>): Promise<Engine> { return this.saveEngine({ ...engine, id } as Engine); }
+    async deleteEngine(id: string): Promise<void> { this.write('engines', (await this.getEngines()).filter(e => e.id !== id)); }
+    async resetAll(): Promise<void> { Object.keys(localStorage).filter(k => k.startsWith('navigation:')).forEach(k => localStorage.removeItem(k)); }
+}
+
+// Cloudflare Pages Function backend; local browser storage remains available for offline use.
+export class CloudStore extends LocalStore {
+    private loaded: Promise<Record<string, any>> | null = null;
+    private async request<T>(path: string, init?: RequestInit): Promise<T> {
+        const response = await fetch(`/api${path}`, { ...init, headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) } });
+        if (!response.ok) throw new Error((await response.text()) || `Cloud sync failed (${response.status})`);
+        return response.status === 204 ? undefined as T : response.json();
+    }
+    private async cloudRead(): Promise<Record<string, any>> {
+        if (!this.loaded) this.loaded = (async () => {
+            const remote = await this.request<{ data: Record<string, any>; exists: boolean }>('/data');
+            if (remote.exists) return remote.data || {};
+            const local: Record<string, any> = {};
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key?.startsWith('navigation:')) {
+                    try { local[key.slice('navigation:'.length)] = JSON.parse(localStorage.getItem(key) || 'null'); } catch { /* ignore malformed local value */ }
+                }
+            }
+            if (Object.keys(local).length) await this.request('/data', { method: 'PUT', body: JSON.stringify(local) });
+            return local;
+        })();
+        return this.loaded;
+    }
+    async getKv(key: string): Promise<any> { return (await this.cloudRead())[key] ?? null; }
+    async setKv(key: string, value: any): Promise<void> {
+        const data = await this.cloudRead(); data[key] = value;
+        await this.request('/data', { method: 'PUT', body: JSON.stringify(data) });
+        this.loaded = Promise.resolve(data);
+        await super.setKv(key, value);
+    }
+    async getNavItems(): Promise<NavItem[]> { return (await this.cloudRead()).nav || []; }
+    async saveNavItem(item: Partial<NavItem> & { id?: number }): Promise<NavItem> {
+        const data = await this.cloudRead(); const items: NavItem[] = data.nav || [];
+        const id = item.id ?? (items.length ? Math.max(...items.map(i => i.id)) + 1 : 1);
+        const saved = { ...item, id } as NavItem; const index = items.findIndex(i => i.id === id);
+        if (index < 0) items.push(saved); else items[index] = saved;
+        data.nav = items; await this.request('/data', { method: 'PUT', body: JSON.stringify(data) }); this.loaded = Promise.resolve(data);
+        await super.saveNavItem(saved); return saved;
+    }
+    async deleteNavItem(id: number): Promise<void> { const d = await this.cloudRead(); d.nav = (d.nav || []).filter((i: NavItem) => i.id !== id); await this.request('/data', { method: 'PUT', body: JSON.stringify(d) }); this.loaded = Promise.resolve(d); await super.deleteNavItem(id); }
+    async reorderNavItems(ids: number[]): Promise<void> { const d = await this.cloudRead(); const byId = new Map((d.nav || []).map((i: NavItem) => [i.id, i])); d.nav = ids.map(id => byId.get(id)).filter(Boolean); await this.request('/data', { method: 'PUT', body: JSON.stringify(d) }); this.loaded = Promise.resolve(d); await super.reorderNavItems(ids); }
+    async getEngines(): Promise<Engine[]> { return (await this.cloudRead()).engines || []; }
+    async setEngines(engines: Engine[]): Promise<void> { const d = await this.cloudRead(); d.engines = engines; await this.request('/data', { method: 'PUT', body: JSON.stringify(d) }); this.loaded = Promise.resolve(d); await super.setEngines(engines); }
+    async saveEngine(engine: Partial<Engine>): Promise<Engine> {
+        const d = await this.cloudRead(); const list: Engine[] = d.engines || []; const saved = engine as Engine;
+        const index = list.findIndex(e => e.id === engine.id); if (index < 0) list.push(saved); else list[index] = saved;
+        d.engines = list; await this.request('/data', { method: 'PUT', body: JSON.stringify(d) }); this.loaded = Promise.resolve(d);
+        await super.saveEngine(saved); return saved;
+    }
+    async updateEngine(id: string, engine: Partial<Engine>): Promise<Engine> {
+        return this.saveEngine({ ...engine, id });
+    }
+    async deleteEngine(id: string): Promise<void> { const d = await this.cloudRead(); d.engines = (d.engines || []).filter((e: Engine) => e.id !== id); await this.request('/data', { method: 'PUT', body: JSON.stringify(d) }); this.loaded = Promise.resolve(d); await super.deleteEngine(id); }
+    async resetAll(): Promise<void> { await this.request('/data', { method: 'DELETE' }); await super.resetAll(); }
+}
+
 // ===== Chrome 扩展后端：本地存储（chrome.storage.local）=====
 // 扩展版无服务端，所有数据落在本地；多标签页同步由 chrome.storage.onChanged 负责。
 // 启动时一次性把整个 storage 读入内存缓存，后续读取同步返回，避免 init 时几十次异步往返。

@@ -1,12 +1,13 @@
 {
   "name": "navigation-page",
   "version": "3.0.0",
-  "description": "Self-hosted navigation homepage with tools",
+  "description": "Static navigation homepage for Cloudflare Pages",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "cf:dev": "npm run build && wrangler dev",
+    "deploy": "npm run build && wrangler deploy",
     "build:ext": "vite build --config vite.extension.config.ts && node scripts/inline-extension-css.mjs",
-    "start": "node server/index.js",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -16,6 +17,7 @@
   "devDependencies": {
     "vite": "^5.4.0",
     "typescript": "^5.5.4",
-    "@fortawesome/fontawesome-free": "^6.6.0"
+    "@fortawesome/fontawesome-free": "^6.6.0",
+    "wrangler": "^4.45.0"
   }
 }
