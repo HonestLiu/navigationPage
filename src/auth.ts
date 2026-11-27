@@ -1,5 +1,10 @@
 type AuthUser = { id: number; email: string; role: string };
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
+async function readJson(response: Response): Promise<any> {
+    const text = await response.text();
+    try { return JSON.parse(text); }
+    catch { throw new Error(`账号接口返回了非 JSON 内容（HTTP ${response.status}）。请确认已部署 Worker 最新版本；响应：${text.slice(0, 100)}`); }
+}
 
 export async function startAuth(): Promise<void> {
     if (!import.meta.env.PROD || (globalThis as any).chrome?.storage) return;
@@ -26,7 +31,7 @@ export async function startAuth(): Promise<void> {
     try {
         const response = await fetch('/api/auth/status');
         if (!response.ok) throw new Error('无法连接账号服务');
-        const status = await response.json();
+        const status = await readJson(response);
         if (status.user) { mountAccount(status.user); return; }
         mode = status.initialized ? 'login' : 'setup'; updateMode(); showGate();
     } catch (e) {
@@ -41,7 +46,7 @@ export async function startAuth(): Promise<void> {
         try {
             const endpoint = mode === 'setup' ? 'setup' : mode === 'register' ? 'register' : 'login';
             const response = await fetch(`/api/auth/${endpoint}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: ($('#authEmail') as HTMLInputElement).value, password: password.value, invite: invite.value }) });
-            const result = await response.json();
+            const result = await readJson(response);
             if (!response.ok) throw new Error(result.error || '操作失败');
             gate.hidden = true;
             mountAccount(result.user);
