@@ -2,6 +2,7 @@ import type { NavItem, Engine } from './types';
 
 // 数据后端抽象：web 版走服务端 API，Chrome 扩展版走 chrome.storage.local
 export interface Backend {
+    flushNow?(): Promise<void>;
     getKv(key: string): Promise<any>;
     setKv(key: string, value: any): Promise<void>;
     getNavItems(): Promise<NavItem[]>;
@@ -206,6 +207,10 @@ export class CloudStore extends LocalStore {
         })();
         await this.syncInFlight;
         if (this.dirty && !this.syncTimer) void this.flush();
+    }
+    async flushNow(): Promise<void> {
+        await this.flush();
+        if (this.dirty) throw new Error('云端同步暂未完成，本地数据已保留并会自动重试');
     }
     private async changed(data: Record<string, any>): Promise<void> {
         // Persist each key locally first; remote sync is coalesced in the background.

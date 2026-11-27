@@ -1,5 +1,5 @@
 import { LocalStore, ChromeStore, CloudStore, type Backend } from './api';
-import type { NavItem, Engine, Todo, Note, ClipboardItem, DnsEntry, ToolConfig, FrequentVisits } from './types';
+import type { NavItem, Engine, Todo, Note, ClipboardItem, DnsEntry, ToolConfig, FrequentVisits, RecentVisit, HomeWidgetConfig } from './types';
 
 // 是否运行在 Chrome 扩展环境（有 chrome.storage 即为扩展）
 export const isExtension: boolean =
@@ -20,6 +20,7 @@ export function selectCloudUser(id: number): void {
 
 export const state = {
     currentCategory: '常用',
+    currentTagFilter: '',
     currentTheme: 'system',
     currentPosition: 'center',
     accentColor: '#7c8aff',
@@ -33,7 +34,9 @@ export const state = {
     clipboardItems: [] as ClipboardItem[],
     currentEngine: 'google',
     toolsConfig: [] as ToolConfig[],
+    homeWidgetsConfig: [] as HomeWidgetConfig[],
     frequentVisits: {} as FrequentVisits,
+    recentVisits: [] as RecentVisit[],
     // 搜索框回车后：'newtab' 新标签页打开（默认，保留历史行为），'current' 原地跳转
     searchOpenMode: 'newtab' as 'newtab' | 'current',
     // 「常去的网站」总开关（默认开，行为不变；关闭后整段不渲染）

@@ -1,6 +1,7 @@
 import { state, api, registerRemoteHandler } from '../store';
 import { $, $$, escHtml } from '../dom';
 import type { Engine, DnsEntry } from '../types';
+import { renderHomeWidgets } from './home-widgets';
 import * as nav from './nav';
 import { renderEngines, selectEngine, engineIconHtml } from './engines';
 
@@ -21,6 +22,10 @@ export function applyToolsVisibility(): void {
         const el = $('#tool-' + tool.id);
         if (el) (el as HTMLElement).style.display = tool.enabled ? '' : 'none';
     });
+}
+
+export function applyHomeWidgetsVisibility(): void {
+    renderHomeWidgets();
 }
 
 // 「搜索打开方式」按钮高亮同步
@@ -59,7 +64,8 @@ export async function renderSettingsLists(): Promise<void> {
         navList.innerHTML = state.navItems.map(item => {
             const isImg = item.icon && !item.icon.startsWith('fa-');
             const iconHtml = isImg ? `<img src="${escHtml(item.icon)}" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;">` : `<i class="${escHtml(item.icon)}"></i>`;
-            return `<div class="nav-item-row" data-id="${item.id}"><div class="item-icon" style="background:${escHtml(item.color)};">${iconHtml}</div><div class="item-info"><div class="item-name">${escHtml(item.name)}</div><div class="item-url">${escHtml(item.category || '常用')} · ${escHtml(item.url)}</div></div><div class="item-actions"><button class="edit-item" data-id="${item.id}"><i class="fas fa-edit"></i></button><button class="delete-item" data-id="${item.id}"><i class="fas fa-trash"></i></button></div></div>`;
+            const extra = [...(item.tags || []).map(tag => `#${tag}`), item.note].filter(Boolean).join(' · ');
+            return `<div class="nav-item-row" data-id="${item.id}"><div class="item-icon" style="background:${escHtml(item.color)};">${iconHtml}</div><div class="item-info"><div class="item-name">${escHtml(item.name)}</div><div class="item-url">${escHtml(item.category || '常用')} · ${escHtml(item.url)}</div>${extra ? `<div class="item-url">${escHtml(extra)}</div>` : ''}</div><div class="item-actions"><button class="edit-item" data-id="${item.id}"><i class="fas fa-edit"></i></button><button class="delete-item" data-id="${item.id}"><i class="fas fa-trash"></i></button></div></div>`;
         }).join('');
         navList.querySelectorAll('.edit-item').forEach(btn => btn.addEventListener('click', () => nav.editNavItem((btn as HTMLElement).dataset.id!)));
         navList.querySelectorAll('.delete-item').forEach(btn => btn.addEventListener('click', () => nav.deleteNavItem((btn as HTMLElement).dataset.id!)));
@@ -79,6 +85,7 @@ export async function renderSettingsLists(): Promise<void> {
     }
 
     renderDnsMap();
+    renderHomeWidgetsConfig();
     renderToolsConfig();
 }
 
@@ -121,6 +128,33 @@ export async function renderToolsConfig(): Promise<void> {
         const reordered = newOrder.map((id, i) => { const t = cfg.find((x: any) => x.id === id); if (t) t.sort_order = i; return t; }).filter(Boolean);
         await api.setKv('tools_config', reordered);
         renderToolsConfig();
+    });
+}
+
+export async function renderHomeWidgetsConfig(): Promise<void> {
+    const list = $('#homeWidgetsConfigList');
+    if (!list) return;
+    const config = await api.getKv('home_widgets') || [];
+    state.homeWidgetsConfig = config;
+    list.innerHTML = config.map((widget: any) =>
+        `<div class="tool-config-row" draggable="true" data-id="${escHtml(widget.id)}"><span class="drag-handle"><i class="fas fa-grip-vertical"></i></span><div class="tool-config-icon"><i class="${escHtml(widget.icon)}"></i></div><span class="tool-config-name">${escHtml(widget.name)}</span><button class="toggle-switch ${widget.enabled ? 'active' : ''}" data-id="${escHtml(widget.id)}" aria-label="切换${escHtml(widget.name)}"></button></div>`
+    ).join('');
+    list.querySelectorAll('.toggle-switch').forEach(button => button.addEventListener('click', async () => {
+        const latest = await api.getKv('home_widgets') || [];
+        const widget = latest.find((item: any) => item.id === (button as HTMLElement).dataset.id);
+        if (!widget) return;
+        widget.enabled = !widget.enabled;
+        state.homeWidgetsConfig = latest;
+        await api.setKv('home_widgets', latest);
+        applyHomeWidgetsVisibility();
+        (button as HTMLElement).classList.toggle('active', widget.enabled);
+    }));
+    bindDragSort(list, '.tool-config-row', '.drag-handle', async newOrder => {
+        const latest = await api.getKv('home_widgets') || [];
+        state.homeWidgetsConfig = newOrder.map(id => latest.find((widget: any) => widget.id === id)).filter(Boolean);
+        await api.setKv('home_widgets', state.homeWidgetsConfig);
+        applyHomeWidgetsVisibility();
+        renderHomeWidgetsConfig();
     });
 }
 
@@ -250,39 +284,74 @@ export async function renderDnsMap(): Promise<void> {
 }
 
 // ===== 导入 / 导出 / 重置 =====
+const backupKvKeys = [
+    'accent_color', 'category_order', 'clipboard_items', 'current_category', 'current_engine',
+    'dns_map', 'frequent_sites_enabled', 'frequent_visits', 'layout_position', 'quick_note',
+    'home_widgets', 'quick_notes', 'recent_visits', 'search_open_mode', 'theme', 'todo_list', 'tools_config', 'wallpaper',
+    'wallpaper_history', 'wallpaper_scrim'
+];
+
 export async function exportConfig(): Promise<void> {
-    const data = { navItems: state.navItems, engines: state.engines, exportTime: new Date().toISOString() };
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'nav-config-' + new Date().toISOString().slice(0, 10) + '.json';
-    a.click();
+    try {
+        const settings: Record<string, any> = {};
+        for (const key of backupKvKeys) settings[key] = await api.getKv(key);
+        const data = {
+            format: 'navigation-page-backup', version: 1, exportedAt: new Date().toISOString(),
+            navItems: await api.getNavItems(), engines: await api.getEngines(), settings
+        };
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob); const a = document.createElement('a');
+        a.href = url; a.download = 'navigation-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+        a.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) { alert(error instanceof Error ? `导出失败：${error.message}` : '导出失败'); }
 }
 
 export async function importConfig(e: Event): Promise<void> {
-    const file = (e.target as HTMLInputElement).files?.[0];
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = async (ev) => {
-        try {
-            const data = JSON.parse(ev.target!.result as string);
-            if (confirm('导入将追加到当前配置？')) {
-                if (data.navItems) for (const item of data.navItems) {
-                    const { id, sort_order, ...rest } = item;
-                    await api.saveNavItem(rest);
-                }
-                if (data.engines) for (const engine of data.engines) {
-                    const { id, sort_order, ...rest } = engine;
-                    await api.saveEngine(rest);
-                }
-                await nav.refreshNav();
-                await renderEngines();
-                alert('导入成功！');
+    try {
+        if (file.size > 25 * 1024 * 1024) throw new Error('备份文件超过 25 MB');
+        const data = JSON.parse(await file.text());
+        const validNav = Array.isArray(data?.navItems) && data.navItems.every((item: any) =>
+            item && Number.isFinite(Number(item.id)) && typeof item.name === 'string' && typeof item.url === 'string' &&
+            typeof item.icon === 'string' && typeof item.color === 'string' && typeof item.category === 'string');
+        const validEngines = Array.isArray(data?.engines) && data.engines.every((engine: any) =>
+            engine && typeof engine.id === 'string' && typeof engine.name === 'string' && typeof engine.url === 'string' &&
+            typeof engine.icon === 'string' && typeof engine.color === 'string');
+        const validSettings = data?.settings === undefined || (data.settings && typeof data.settings === 'object' && !Array.isArray(data.settings));
+        if (!validNav || !validEngines || !validSettings || (data.format && data.format !== 'navigation-page-backup')) throw new Error('文件不是有效的导航页备份');
+
+        const settingsCount = data.settings ? Object.keys(data.settings).filter((key: string) => backupKvKeys.includes(key)).length : 0;
+        const summary = `备份内容：\n• ${data.navItems.length} 个站点\n• ${data.engines.length} 个搜索引擎\n• ${settingsCount} 项页面设置${data.exportedAt ? `\n\n备份时间：${new Date(data.exportedAt).toLocaleString()}` : ''}\n\n恢复会替换当前站点、搜索引擎及备份包含的设置。继续吗？`;
+        if (!confirm(summary)) return;
+
+        for (const current of await api.getNavItems()) await api.deleteNavItem(current.id);
+        for (const item of data.navItems) await api.saveNavItem(item);
+        await api.reorderNavItems(data.navItems.map((item: any) => Number(item.id)));
+        await api.setEngines(data.engines);
+        if (data.settings) {
+            for (const key of backupKvKeys) {
+                if (Object.prototype.hasOwnProperty.call(data.settings, key)) await api.setKv(key, data.settings[key]);
             }
-        } catch (err) { alert('文件格式错误'); }
-    };
-    reader.readAsText(file);
-    (e.target as HTMLInputElement).value = '';
+        }
+
+        state.navItems = await api.getNavItems();
+        state.engines = await api.getEngines();
+        state.notes = (await api.getKv('quick_notes')) || [];
+        state.todos = (await api.getKv('todo_list')) || [];
+        state.clipboardItems = (await api.getKv('clipboard_items')) || [];
+        await nav.refreshNav();
+        await renderEngines();
+        try {
+            await api.flushNow?.();
+            alert('备份恢复成功，页面即将重新载入。');
+            location.reload();
+        } catch (error) {
+            alert(error instanceof Error ? `数据已恢复到本机，但云端同步尚未完成：${error.message}\n页面会在后台重试同步。` : '数据已恢复到本机，云端同步会在后台重试。');
+        }
+    } catch (error) { alert(error instanceof Error ? `恢复失败：${error.message}` : '备份文件无法读取'); }
+    finally { input.value = ''; }
 }
 
 export async function resetData(): Promise<void> {
@@ -365,6 +434,7 @@ export function initSettings(): void {
 
     registerRemoteHandler((type, key, data) => {
         if (type === 'kv' && key === 'tools_config') { state.toolsConfig = data; applyToolsVisibility(); renderToolsConfig(); }
+        else if (type === 'kv' && key === 'home_widgets') { state.homeWidgetsConfig = Array.isArray(data) ? data : []; applyHomeWidgetsVisibility(); renderHomeWidgetsConfig(); }
         else if (type === 'kv' && key === 'search_open_mode') { state.searchOpenMode = (data as 'newtab' | 'current') || 'newtab'; updateSearchOpenButtons(); }
         else if (type === 'kv' && key === 'frequent_sites_enabled') {
             state.frequentSitesEnabled = data === undefined ? true : !!data;

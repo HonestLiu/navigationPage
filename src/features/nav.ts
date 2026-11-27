@@ -1,6 +1,6 @@
 import { state, api, registerRemoteHandler, resolveUrl, isExtension } from '../store';
 import { $, $$, escHtml } from '../dom';
-import type { NavItem, FrequentVisits } from '../types';
+import type { NavItem, FrequentVisits, RecentVisit } from '../types';
 
 let selectedIcon = 'fa-solid fa-link';
 let contextMenuTargetId: string | null = null;
@@ -9,6 +9,8 @@ let contextMenuTargetId: string | null = null;
 const VISIT_COOLDOWN_MS = 5000;
 const lastVisitTs = new Map<string, number>();
 const FREQUENT_LIMIT = 8;
+const RECENT_LIMIT = 10;
+let visitHistoryView: 'recent' | 'frequent' = 'recent';
 
 export function setSelectedIcon(v: string): void { selectedIcon = v; }
 
@@ -26,31 +28,59 @@ export function renderCategoryTabs(): void {
     tabs.querySelectorAll('.category-tab').forEach(tab => {
         tab.addEventListener('click', async () => {
             state.currentCategory = (tab as HTMLElement).dataset.category!;
+            state.currentTagFilter = '';
             renderCategoryTabs();
             renderNavItems();
             void api.setKv('current_category', state.currentCategory).catch(error => console.warn('Could not save selected category.', error));
         });
     });
+    renderSiteTagFilters();
     const title = $('#currentCategoryTitle');
     if (title) title.textContent = state.currentCategory;
+}
+
+function renderSiteTagFilters(): void {
+    const container = $('#siteTagFilters');
+    if (!container) return;
+    const categoryItems = state.navItems.filter(item => (item.category || '常用') === state.currentCategory);
+    const tags = [...new Set(categoryItems.flatMap(item => Array.isArray(item.tags) ? item.tags : []).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
+    if (!tags.length) {
+        state.currentTagFilter = '';
+        container.replaceChildren();
+        container.classList.remove('active');
+        return;
+    }
+    if (state.currentTagFilter && !tags.includes(state.currentTagFilter)) state.currentTagFilter = '';
+    container.classList.add('active');
+    container.innerHTML = `<button class="site-tag-filter ${state.currentTagFilter ? '' : 'active'}" data-tag="">全部</button>` + tags.map(tag =>
+        `<button class="site-tag-filter ${state.currentTagFilter === tag ? 'active' : ''}" data-tag="${escHtml(tag)}"># ${escHtml(tag)}</button>`
+    ).join('');
+    container.querySelectorAll<HTMLButtonElement>('.site-tag-filter').forEach(button => button.addEventListener('click', () => {
+        state.currentTagFilter = button.dataset.tag || '';
+        renderSiteTagFilters();
+        renderNavItems();
+    }));
 }
 
 export function renderNavItems(): void {
     const grid = $('#navGrid');
     if (!grid) return;
-    const items = state.navItems.filter(i => (i.category || '常用') === state.currentCategory);
+    const items = state.navItems.filter(i =>
+        (i.category || '常用') === state.currentCategory && (!state.currentTagFilter || i.tags?.includes(state.currentTagFilter))
+    );
     grid.innerHTML = items.map(item => {
         const isImg = item.icon && !item.icon.startsWith('fa-');
         const iconHtml = isImg
             ? `<img src="${escHtml(item.icon)}" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;">`
             : `<i class="${escHtml(item.icon)}"></i>`;
-        return `<a href="${escHtml(item.url)}" class="nav-item" data-id="${item.id}"><div class="icon" style="background:${escHtml(item.color)};">${iconHtml}</div><span class="name">${escHtml(item.name)}</span></a>`;
+        const tags = (item.tags || []).slice(0, 2).map(tag => `<span class="nav-item-tag">${escHtml(tag)}</span>`).join('');
+        return `<a href="${escHtml(item.url)}" class="nav-item" data-id="${item.id}" title="${escHtml(item.note || item.url)}"><div class="icon" style="background:${escHtml(item.color)};">${iconHtml}</div><span class="name">${escHtml(item.name)}</span>${tags ? `<span class="nav-item-tags">${tags}</span>` : ''}</a>`;
     }).join('');
     grid.querySelectorAll('.nav-item').forEach(item => {
         item.addEventListener('click', (e) => {
             e.preventDefault();
             const id = (item as HTMLElement).dataset.id!;
-            recordVisit(id);
+            void recordVisit(id);
             window.open(resolveUrl((item as HTMLAnchorElement).href), '_blank');
         });
         item.addEventListener('contextmenu', (e) => { e.preventDefault(); showContextMenu(e as MouseEvent, (item as HTMLElement).dataset.id!); });
@@ -63,6 +93,7 @@ export async function refreshNav(): Promise<void> {
     renderNavItems();
     // 导航项集合变了，常去的网站里引用的图标/名称也要重画
     renderFrequentSites();
+    renderRecentSites();
 }
 
 // ===== 布局位置 =====
@@ -101,7 +132,7 @@ export function handleContextMenuAction(action: string): void {
     if (!item) return;
     if (action === 'edit') editNavItem(id);
     else if (action === 'copy') navigator.clipboard.writeText(item.url);
-    else if (action === 'open') window.open(resolveUrl(item.url), '_blank');
+    else if (action === 'open') { void recordVisit(String(item.id)); window.open(resolveUrl(item.url), '_blank'); }
     else if (action === 'delete') deleteNavItem(id);
 }
 
@@ -111,6 +142,8 @@ export function openNavModal(item?: NavItem): void {
     const idEl = $<HTMLInputElement>('#editId'); if (idEl) idEl.value = item ? String(item.id) : '';
     const nameEl = $<HTMLInputElement>('#editName'); if (nameEl) nameEl.value = item ? item.name : '';
     const urlEl = $<HTMLInputElement>('#editUrl'); if (urlEl) urlEl.value = item ? item.url : '';
+    const tagsEl = $<HTMLInputElement>('#editTags'); if (tagsEl) tagsEl.value = (item?.tags || []).join(', ');
+    const noteEl = $<HTMLTextAreaElement>('#editNote'); if (noteEl) noteEl.value = item?.note || '';
     const colorEl = $<HTMLInputElement>('#editColor');
     const colorHexEl = $('#editColorHex');
     const transparentEl = $<HTMLInputElement>('#editColorTransparent');
@@ -180,6 +213,8 @@ export async function saveNavItem(e: Event): Promise<void> {
         color: $<HTMLInputElement>('#editColorTransparent')?.checked ? 'transparent' : $<HTMLInputElement>('#editColor')!.value,
         category: $<HTMLSelectElement>('#editCategory')!.value
     };
+    item.tags = [...new Set(($<HTMLInputElement>('#editTags')?.value || '').split(/[,，]/).map(tag => tag.trim()).filter(Boolean))].slice(0, 8).map(tag => tag.slice(0, 24));
+    item.note = ($<HTMLTextAreaElement>('#editNote')?.value || '').trim().slice(0, 240);
     if (id) item.id = parseInt(id);
     await api.saveNavItem(item);
     await refreshNav();
@@ -308,6 +343,7 @@ function navIconHtml(item: NavItem): string {
 
 export async function recordVisit(itemId: string): Promise<void> {
     if (!itemId) return;
+    void recordRecentVisit(itemId);
     const now = Date.now();
     const last = lastVisitTs.get(itemId) || 0;
     if (now - last < VISIT_COOLDOWN_MS) return; // 短时间重复点击视为一次
@@ -329,6 +365,85 @@ export async function recordVisit(itemId: string): Promise<void> {
     try { await api.setKv('frequent_visits', visits); } catch (e) { /* ignore */ }
 }
 
+export function openNavItem(id: number | string): void {
+    const item = state.navItems.find(entry => String(entry.id) === String(id));
+    if (!item) return;
+    void recordVisit(String(item.id));
+    window.open(resolveUrl(item.url), '_blank');
+}
+
+async function recordRecentVisit(itemId: string): Promise<void> {
+    const id = Number(itemId);
+    if (!Number.isFinite(id)) return;
+    const recent = Array.isArray(state.recentVisits) ? state.recentVisits : [];
+    state.recentVisits = [{ id, visitedAt: Date.now() }, ...recent.filter(visit => visit.id !== id)].slice(0, RECENT_LIMIT);
+    renderRecentSites();
+    try { await api.setKv('recent_visits', state.recentVisits); } catch { /* local cache keeps the latest visit */ }
+}
+
+function relativeVisitTime(timestamp: number): string {
+    const elapsed = Math.max(0, Date.now() - timestamp);
+    if (elapsed < 60_000) return '刚刚';
+    if (elapsed < 3_600_000) return `${Math.floor(elapsed / 60_000)} 分钟前`;
+    if (elapsed < 86_400_000) return `${Math.floor(elapsed / 3_600_000)} 小时前`;
+    return new Date(timestamp).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' });
+}
+
+export function clearRecentVisits(): void {
+    if (!confirm('清空最近访问记录？')) return;
+    state.recentVisits = [];
+    renderRecentSites();
+    void api.setKv('recent_visits', []).catch(() => { /* local cache keeps the change */ });
+}
+
+function renderVisitHistory(): void {
+    const section = $('#visitHistorySection');
+    const recentPanel = $('#recentSitesSection');
+    const frequentPanel = $('#frequentSitesSection');
+    const recentTab = $<HTMLButtonElement>('#recentVisitsTab');
+    const frequentTab = $<HTMLButtonElement>('#frequentVisitsTab');
+    const clearButton = $<HTMLButtonElement>('#clearVisitHistoryBtn');
+    if (!section || !recentPanel || !frequentPanel) return;
+
+    const hasRecent = state.recentVisits.some(visit => state.navItems.some(item => item.id === visit.id));
+    const hasFrequent = state.frequentSitesEnabled && Object.entries(state.frequentVisits || {}).some(([id, count]) =>
+        count > 0 && state.navItems.some(item => String(item.id) === id));
+    section.classList.toggle('active', hasRecent || hasFrequent);
+    if (!hasRecent && hasFrequent) visitHistoryView = 'frequent';
+    else if (!hasFrequent && visitHistoryView === 'frequent') visitHistoryView = 'recent';
+
+    recentPanel.hidden = visitHistoryView !== 'recent';
+    frequentPanel.hidden = visitHistoryView !== 'frequent' || !state.frequentSitesEnabled;
+    recentTab?.classList.toggle('active', visitHistoryView === 'recent');
+    recentTab?.setAttribute('aria-selected', String(visitHistoryView === 'recent'));
+    if (frequentTab) {
+        frequentTab.hidden = !state.frequentSitesEnabled;
+        frequentTab.classList.toggle('active', visitHistoryView === 'frequent');
+        frequentTab.setAttribute('aria-selected', String(visitHistoryView === 'frequent'));
+    }
+    if (clearButton) {
+        clearButton.hidden = visitHistoryView === 'recent' ? !hasRecent : !hasFrequent;
+        clearButton.title = visitHistoryView === 'recent' ? '清空最近访问' : '清空常去统计';
+    }
+}
+
+export function renderRecentSites(): void {
+    const section = $('#recentSitesSection');
+    if (!section) return;
+    const entries = (Array.isArray(state.recentVisits) ? state.recentVisits : [])
+        .map(visit => ({ visit, item: state.navItems.find(site => site.id === visit.id) }))
+        .filter((entry): entry is { visit: RecentVisit; item: NavItem } => !!entry.item)
+        .sort((a, b) => b.visit.visitedAt - a.visit.visitedAt)
+        .slice(0, RECENT_LIMIT);
+    if (!entries.length) { section.replaceChildren(); renderVisitHistory(); return; }
+    section.innerHTML = `<div class="recent-grid">${entries.map(({ visit, item }) => `<button type="button" class="recent-site" data-id="${item.id}" title="${escHtml(item.note || item.url)}">
+            <span class="recent-site-icon" style="background:${escHtml(item.color)}">${navIconHtml(item)}</span>
+            <span class="recent-site-info"><strong>${escHtml(item.name)}</strong><small>${relativeVisitTime(visit.visitedAt)}</small></span>
+        </button>`).join('')}</div>`;
+    section.querySelectorAll<HTMLButtonElement>('.recent-site').forEach(button => button.addEventListener('click', () => openNavItem(button.dataset.id!)));
+    renderVisitHistory();
+}
+
 export async function clearFrequentVisits(): Promise<void> {
     if (!confirm('确定清空常去的网站记录？')) return;
     state.frequentVisits = {};
@@ -344,7 +459,7 @@ export function renderFrequentSites(): void {
     // 总开关关闭 → 整段不渲染（连 placeholder 都不留）
     if (!state.frequentSitesEnabled) {
         section.innerHTML = '';
-        section.classList.remove('active');
+        renderVisitHistory();
         return;
     }
     // 插件版：每次渲染前合并 localStorage 与 state，避免异步 set 漏写导致列表消失
@@ -361,17 +476,10 @@ export function renderFrequentSites(): void {
 
     if (entries.length === 0) {
         section.innerHTML = '';
-        section.classList.remove('active');
+        renderVisitHistory();
         return;
     }
-    section.classList.add('active');
     section.innerHTML =
-        `<div class="frequent-header">` +
-            `<h3><i class="fas fa-clock-rotate-left"></i> 常去的网站</h3>` +
-            `<button class="frequent-clear-btn" id="frequentClearBtn" title="清空记录">` +
-                `<i class="fas fa-trash-can"></i><span>清空</span>` +
-            `</button>` +
-        `</div>` +
         `<div class="frequent-grid">` +
             entries.map(e =>
                 `<a href="${escHtml(e.item.url)}" class="frequent-item" data-id="${escHtml(e.id)}" title="已访问 ${e.count} 次">` +
@@ -386,14 +494,20 @@ export function renderFrequentSites(): void {
         item.addEventListener('click', (e) => {
             e.preventDefault();
             const id = (item as HTMLElement).dataset.id!;
-            recordVisit(id);
+            void recordVisit(id);
             window.open(resolveUrl((item as HTMLAnchorElement).href), '_blank');
         });
     });
-    section.querySelector('#frequentClearBtn')?.addEventListener('click', () => clearFrequentVisits());
+    renderVisitHistory();
 }
 
 export function initNav(): void {
+    $('#recentVisitsTab')?.addEventListener('click', () => { visitHistoryView = 'recent'; renderVisitHistory(); });
+    $('#frequentVisitsTab')?.addEventListener('click', () => { visitHistoryView = 'frequent'; renderVisitHistory(); });
+    $('#clearVisitHistoryBtn')?.addEventListener('click', () => {
+        if (visitHistoryView === 'recent') clearRecentVisits();
+        else void clearFrequentVisits();
+    });
     // 图标选择面板
     const iconPicker = $('#iconPicker');
     if (iconPicker) iconPicker.addEventListener('click', (e) => {
@@ -420,5 +534,6 @@ export function initNav(): void {
         else if (type === 'kv' && key === 'category_order') { state.categoryOrder = data; renderCategoryTabs(); }
         else if (type === 'kv' && key === 'layout_position') { state.currentPosition = data; applyLayoutPosition(); }
         else if (type === 'kv' && key === 'frequent_visits') { state.frequentVisits = data || {}; renderFrequentSites(); }
+        else if (type === 'kv' && key === 'recent_visits') { state.recentVisits = Array.isArray(data) ? data : []; renderRecentSites(); }
     });
 }

@@ -10,13 +10,15 @@ import * as airDrop from './features/airdrop';
 import { initHitokoto } from './features/hitokoto';
 import { initTools, expandTool, closeOverlay } from './features/tools';
 import { initNotesView } from './features/tools/notes';
+import { initCommandPalette } from './features/command';
+import { initHomeWidgets } from './features/home-widgets';
 
 // 默认工具配置（首次运行播种，确保设置里工具开关列表非空、主视图工具全部可见）
 const DEFAULT_TOOLS = [
   { id: 'clock', name: '时钟', icon: 'fa-solid fa-clock' },
   { id: 'pomodoro', name: '番茄钟', icon: 'fa-solid fa-stopwatch' },
   { id: 'todo', name: '待办清单', icon: 'fa-solid fa-list-check' },
-  { id: 'notes', name: '快捷笔记', icon: 'fa-solid fa-pen-to-square' },
+  { id: 'notes', name: '快捷便签', icon: 'fa-solid fa-pen-to-square' },
   { id: 'random', name: '随机数', icon: 'fa-solid fa-dice' },
   { id: 'counter', name: '字数统计', icon: 'fa-solid fa-font' },
   { id: 'base64', name: 'Base64', icon: 'fa-solid fa-code' },
@@ -29,6 +31,16 @@ const DEFAULT_TOOLS = [
   { id: 'color', name: '颜色工具', icon: 'fa-solid fa-palette' },
   { id: 'diff', name: '文本对比', icon: 'fa-solid fa-code-compare' },
   { id: 'lorem', name: 'Lorem Ipsum', icon: 'fa-solid fa-paragraph' },
+  { id: 'calculator', name: '计算器', icon: 'fa-solid fa-calculator' },
+  { id: 'uuid', name: 'UUID 生成', icon: 'fa-solid fa-fingerprint' },
+  { id: 'url', name: 'URL 编解码', icon: 'fa-solid fa-link' },
+  { id: 'units', name: '长度换算', icon: 'fa-solid fa-ruler-combined' },
+];
+
+const DEFAULT_HOME_WIDGETS = [
+    { id: 'clock' as const, name: '时钟与日期', icon: 'fa-solid fa-clock', enabled: true },
+    { id: 'todos' as const, name: '待办摘要', icon: 'fa-solid fa-list-check', enabled: true },
+    { id: 'notes' as const, name: '便签摘录', icon: 'fa-solid fa-note-sticky', enabled: true }
 ];
 
 // 全局视图切换
@@ -96,6 +108,9 @@ function bindGlobalEvents(): void {
 }
 
 export async function init(): Promise<void> {
+    const copyrightYear = document.getElementById('copyrightYear');
+    if (copyrightYear) copyrightYear.textContent = String(new Date().getFullYear());
+
     // 文件互传需要服务端存储，静态网页不提供失效的上传入口。
     document.getElementById('airDropFab')?.remove();
     document.getElementById('airDropPanel')?.remove();
@@ -126,6 +141,7 @@ export async function init(): Promise<void> {
     } else {
         state.frequentVisits = (await api.getKv('frequent_visits')) || {};
     }
+    state.recentVisits = (await api.getKv('recent_visits')) || [];
 
     // 确保默认导航与搜索引擎存在（按 id 补全，不覆盖用户已添加/修改的内容）
     const existingNavIds = new Set(state.navItems.map(i => i.id));
@@ -179,6 +195,30 @@ export async function init(): Promise<void> {
     if (state.toolsConfig.length === 0) {
         state.toolsConfig = DEFAULT_TOOLS.map((t, i) => ({ ...t, enabled: true, sort_order: i }));
         await api.setKv('tools_config', state.toolsConfig);
+    } else {
+        let changed = false;
+        DEFAULT_TOOLS.forEach(tool => {
+            const existing = state.toolsConfig.find(item => item.id === tool.id);
+            if (existing?.name === '快捷笔记' && tool.id === 'notes') { existing.name = tool.name; changed = true; }
+            if (!existing) {
+                state.toolsConfig.push({ ...tool, enabled: true });
+                changed = true;
+            }
+        });
+        if (changed) await api.setKv('tools_config', state.toolsConfig);
+    }
+    state.homeWidgetsConfig = (await api.getKv('home_widgets')) || [];
+    if (!Array.isArray(state.homeWidgetsConfig) || state.homeWidgetsConfig.length === 0) {
+        state.homeWidgetsConfig = DEFAULT_HOME_WIDGETS.map(widget => ({ ...widget }));
+        await api.setKv('home_widgets', state.homeWidgetsConfig);
+    } else {
+        let changed = false;
+        DEFAULT_HOME_WIDGETS.forEach(widget => {
+            if (!state.homeWidgetsConfig.some(existing => existing.id === widget.id)) {
+                state.homeWidgetsConfig.push({ ...widget }); changed = true;
+            }
+        });
+        if (changed) await api.setKv('home_widgets', state.homeWidgetsConfig);
     }
     state.todos = (await api.getKv('todo_list')) || [];
     state.notes = (await api.getKv('quick_notes')) || [];
@@ -193,13 +233,17 @@ export async function init(): Promise<void> {
     engines.initEngines();
     nav.renderCategoryTabs();
     nav.renderNavItems();
+    nav.renderRecentSites();
     nav.renderFrequentSites();
     nav.applyLayoutPosition();
     nav.initNav();
     search.initSearch();
     settings.initSettings();
     settings.applyToolsVisibility();
+    settings.applyHomeWidgetsVisibility();
     wallpaper.initWallpaper();
     initHitokoto();
     await initTools();
+    initHomeWidgets();
+    initCommandPalette();
 }

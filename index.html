@@ -33,9 +33,9 @@
                 <i class="fa-solid fa-toolbox"></i>
                 <span>工具</span>
             </button>
-            <button class="sidebar-btn" data-view="notes" title="笔记">
+            <button class="sidebar-btn" data-view="notes" title="便签">
                 <i class="fa-solid fa-file-lines"></i>
-                <span>笔记</span>
+                <span>便签</span>
             </button>
         </div>
         <div class="sidebar-divider"></div>
@@ -63,6 +63,7 @@
 
             <!-- 导航视图 -->
             <div class="view-panel active" id="view-nav">
+                <section class="home-widgets" id="homeWidgets" aria-label="首页小组件"></section>
                 <div class="nav-section">
                     <div class="nav-header">
                         <div class="nav-title">
@@ -70,20 +71,49 @@
                         </div>
                         <div class="category-tabs" id="categoryTabs"></div>
                     </div>
+                    <div class="site-tag-filters" id="siteTagFilters"></div>
                     <div class="nav-grid" id="navGrid"></div>
                     <div class="nav-footer">
                         <button class="add-site-btn" id="addSiteBtn">
                             <i class="fas fa-plus"></i>
-                            <span>添加网站</span>
+                            <span>添加导航项</span>
                         </button>
                     </div>
                 </div>
-                <!-- 常去的网站：按点击次数从高到低自动展示，无记录时整段隐藏 -->
-                <div class="frequent-sites-section" id="frequentSitesSection"></div>
+                <section class="visit-history-section" id="visitHistorySection" aria-label="站点访问记录">
+                    <div class="visit-history-header">
+                        <h3><i class="fas fa-clock-rotate-left"></i> 访问记录</h3>
+                        <div class="visit-history-actions">
+                            <div class="visit-history-tabs" role="tablist" aria-label="访问记录类型">
+                                <button class="visit-history-tab active" id="recentVisitsTab" type="button" role="tab" aria-selected="true">最近</button>
+                                <button class="visit-history-tab" id="frequentVisitsTab" type="button" role="tab" aria-selected="false">常去</button>
+                            </div>
+                            <button class="visit-history-clear" id="clearVisitHistoryBtn" type="button">清空</button>
+                        </div>
+                    </div>
+                    <div class="recent-sites-section visit-history-panel" id="recentSitesSection" role="tabpanel"></div>
+                    <div class="frequent-sites-section visit-history-panel" id="frequentSitesSection" role="tabpanel"></div>
+                </section>
             </div>
 
             <!-- 工具视图 -->
             <div class="view-panel" id="view-tools">
+                <header class="tools-page-header">
+                    <div class="tools-heading">
+                        <span class="tools-kicker"><i class="fas fa-sparkles"></i> WORKSPACE</span>
+                        <h1>工具箱</h1>
+                        <p>把常用的小工具，放在顺手的位置。</p>
+                    </div>
+                    <label class="tools-search"><i class="fas fa-magnifying-glass"></i><input id="toolsSearch" type="search" placeholder="搜索工具…" autocomplete="off"><kbd>/</kbd></label>
+                    <nav class="tools-filters" aria-label="工具分类">
+                        <button class="tools-filter active" data-tool-filter="all">全部 <span id="toolsTotal">20</span></button>
+                        <button class="tools-filter" data-tool-filter="focus">专注与记录</button>
+                        <button class="tools-filter" data-tool-filter="text">文本处理</button>
+                        <button class="tools-filter" data-tool-filter="developer">开发辅助</button>
+                        <button class="tools-filter" data-tool-filter="utility">日常小工具</button>
+                    </nav>
+                    <div class="tools-result-count" id="toolsResultCount">17 个工具</div>
+                </header>
                 <div class="tools-section" id="toolsSection">
             <!-- 时钟 -->
             <div class="tool-card" id="tool-clock">
@@ -145,11 +175,11 @@
                 </div>
             </div>
 
-            <!-- 快捷笔记 -->
+            <!-- 快捷便签 -->
             <div class="tool-card tool-card-wide" id="tool-notes">
                 <div class="tool-header">
                     <i class="fas fa-pen-to-square"></i>
-                    <span>快捷笔记</span>
+                    <span>快捷便签</span>
                     <span class="note-status" id="noteStatus"></span>
                     <button class="tool-expand-btn" data-tool="notes" title="展开"><i class="fas fa-expand"></i></button>
                 </div>
@@ -163,9 +193,9 @@
                             <button class="note-pin-btn" id="toolNotePinBtn" title="固定到导航页"><i class="fas fa-thumbtack"></i></button>
                             <button class="note-delete-btn" id="toolNoteDeleteBtn" title="删除"><i class="fas fa-trash"></i></button>
                         </div>
-                        <textarea id="toolNoteArea" placeholder="开始书写..."></textarea>
+                        <div id="toolNoteArea" class="tool-note-rich-editor" contenteditable="true" data-placeholder="开始书写…"></div>
                     </div>
-                    <button class="note-new-btn" id="toolNoteNewBtn"><i class="fas fa-plus"></i> 新建笔记</button>
+                    <button class="note-new-btn" id="toolNoteNewBtn"><i class="fas fa-plus"></i> 新建便签</button>
                 </div>
             </div>
 
@@ -422,15 +452,54 @@
                     <button class="json-btn" id="loremCopy" style="width:100%;margin-top:6px;"><i class="fas fa-copy"></i> 复制</button>
                 </div>
             </div>
+
+            <!-- 计算器 -->
+            <div class="tool-card" id="tool-calculator">
+                <div class="tool-header"><i class="fas fa-calculator"></i><span>计算器</span></div>
+                <div class="tool-body calculator-body">
+                    <input type="text" id="calculatorInput" inputmode="decimal" placeholder="例如：12 × 3 + 5" autocomplete="off">
+                    <div class="calculator-result" id="calculatorResult">输入算式后按回车</div>
+                    <button class="json-btn primary" id="calculatorRun"><i class="fas fa-equals"></i> 计算</button>
+                </div>
+            </div>
+
+            <!-- UUID 生成 -->
+            <div class="tool-card" id="tool-uuid">
+                <div class="tool-header"><i class="fas fa-fingerprint"></i><span>UUID 生成</span></div>
+                <div class="tool-body uuid-body">
+                    <div class="uuid-result" id="uuidResult">点击生成唯一标识</div>
+                    <div class="uuid-actions"><button class="json-btn primary" id="uuidGenerate"><i class="fas fa-rotate"></i> 生成</button><button class="json-btn" id="uuidCopy"><i class="fas fa-copy"></i> 复制</button></div>
+                </div>
+            </div>
+
+            <!-- URL 编解码 -->
+            <div class="tool-card" id="tool-url">
+                <div class="tool-header"><i class="fas fa-link"></i><span>URL 编解码</span></div>
+                <div class="tool-body url-body">
+                    <textarea id="urlInput" placeholder="输入网址或文本…"></textarea>
+                    <div class="url-actions"><button class="json-btn" id="urlEncode"><i class="fas fa-lock"></i> 编码</button><button class="json-btn" id="urlDecode"><i class="fas fa-lock-open"></i> 解码</button><button class="json-btn" id="urlCopy" title="复制"><i class="fas fa-copy"></i></button></div>
+                    <textarea id="urlOutput" placeholder="转换结果…" readonly></textarea>
+                </div>
+            </div>
+
+            <!-- 长度换算 -->
+            <div class="tool-card" id="tool-units">
+                <div class="tool-header"><i class="fas fa-ruler-combined"></i><span>长度换算</span></div>
+                <div class="tool-body units-body">
+                    <div class="units-row"><input id="unitValue" type="number" value="1" aria-label="长度数值"><select id="unitFrom" aria-label="原单位"><option value="m">米</option><option value="km">千米</option><option value="cm">厘米</option><option value="mm">毫米</option><option value="in">英寸</option><option value="ft">英尺</option><option value="mi">英里</option></select></div>
+                    <div class="units-equals"><i class="fas fa-arrow-down"></i></div>
+                    <div class="units-row"><output id="unitResult">100</output><select id="unitTo" aria-label="目标单位"><option value="cm">厘米</option><option value="m">米</option><option value="km">千米</option><option value="mm">毫米</option><option value="in">英寸</option><option value="ft">英尺</option><option value="mi">英里</option></select></div>
+                </div>
+            </div>
         </div>
             </div>
 
-            <!-- 笔记视图 -->
+            <!-- 便签视图 -->
             <div class="view-panel" id="view-notes">
                 <div class="notes-view">
                     <div class="notes-sidebar">
                         <div class="notes-sidebar-header">
-                            <span>笔记</span>
+                            <span>便签</span>
                             <button class="notes-new-btn" id="viewNoteNewBtn"><i class="fas fa-plus"></i></button>
                         </div>
                         <div class="notes-sidebar-list" id="viewNotesList"></div>
@@ -438,7 +507,7 @@
                     <div class="notes-editor-area" id="viewNoteEditor">
                         <div class="notes-editor-empty">
                             <i class="fas fa-pen-to-square"></i>
-                            <span>选择或新建笔记</span>
+                            <span>选择或新建便签</span>
                         </div>
                     </div>
                 </div>
@@ -449,6 +518,9 @@
                 <span class="hitokoto-text" id="hitokotoText">加载中...</span>
                 <span class="hitokoto-from" id="hitokotoFrom"></span>
             </div>
+            <footer class="site-copyright">
+                <span>© <span id="copyrightYear"></span> <a href="https://ryumako.top/" target="_blank" rel="noopener noreferrer">Ryumako</a> 版权所有</span>
+            </footer>
         </div>
     </div>
 
@@ -594,6 +666,10 @@
                         </div>
                     </div>
                     <div class="settings-tab-panel" data-panel="widgets">
+                        <div class="settings-section-title">首页小组件</div>
+                        <p class="settings-desc">选择首页显示内容，拖动调整顺序</p>
+                        <div class="tools-config-list" id="homeWidgetsConfigList"></div>
+                        <div class="settings-divider"></div>
                         <div class="settings-section-title">工具管理</div>
                         <p class="settings-desc">拖拽排序，开关控制显示</p>
                         <div class="tools-config-list" id="toolsConfigList"></div>
@@ -606,15 +682,15 @@
                     </div>
                     <div class="settings-tab-panel" data-panel="data">
                         <div class="settings-section-title">数据管理</div>
-                        <p class="settings-desc">导入、导出配置或重置所有数据</p>
+                        <p class="settings-desc">导出完整备份，或从备份恢复站点、便签与页面设置。恢复会替换当前配置。</p>
                         <div class="data-grid">
                             <button class="data-card" id="exportBtn">
                                 <i class="fas fa-download"></i>
-                                <span>导出配置</span>
+                                <span>导出完整备份</span>
                             </button>
                             <button class="data-card" id="importBtn">
                                 <i class="fas fa-upload"></i>
-                                <span>导入配置</span>
+                                <span>恢复备份</span>
                             </button>
                             <button class="data-card danger" id="resetBtn">
                                 <i class="fas fa-trash"></i>
@@ -736,24 +812,33 @@
                     <i class="fas fa-times"></i>
                 </button>
             </div>
-            <form id="editForm">
+            <p class="nav-item-modal-desc">整理站点名称、地址与分类，便于快速访问。</p>
+            <form id="editForm" class="nav-item-form">
                 <input type="hidden" id="editId">
-                <div class="form-group">
+                <div class="form-group form-group-name">
                     <label for="editName">名称</label>
                     <input type="text" id="editName" required>
                 </div>
-                <div class="form-group">
+                <div class="form-group form-group-url">
                     <label for="editUrl">URL</label>
                     <div class="url-input-row">
                         <input type="url" id="editUrl" required>
                         <button type="button" class="url-fetch-btn" id="fetchFaviconBtn" title="获取网站图标"><i class="fas fa-rotate"></i></button>
                     </div>
                 </div>
-                <div class="form-group">
+                <div class="form-group form-group-category">
                     <label for="editCategory">分类</label>
                     <select id="editCategory" required></select>
                 </div>
-                <div class="form-group">
+                <div class="form-group form-group-tags">
+                    <label for="editTags">标签 <small>用逗号分隔，例如：设计，工作</small></label>
+                    <input type="text" id="editTags" maxlength="120" placeholder="输入标签，多个标签用逗号分开">
+                </div>
+                <div class="form-group form-group-note">
+                    <label for="editNote">备注</label>
+                    <textarea id="editNote" rows="2" maxlength="240" placeholder="添加简短备注（可选）"></textarea>
+                </div>
+                <div class="form-group form-group-icon">
                     <label>图标</label>
                     <div class="icon-picker" id="iconPicker">
                         <div class="icon-option selected" data-icon="fa-solid fa-link">
@@ -828,7 +913,7 @@
                         <span class="icon-upload-text">上传自定义图标</span>
                     </div>
                 </div>
-                <div class="form-group">
+                <div class="form-group form-group-color">
                     <label for="editColor">主题色</label>
                     <div class="color-input-wrap">
                         <input type="color" id="editColor" value="#6366f1">
@@ -971,6 +1056,18 @@
             </div>
             <div class="airDrop-list" id="airDropList"></div>
         </div>
+    </div>
+
+    <div class="command-palette" id="commandPalette" aria-hidden="true">
+        <section class="command-panel" role="dialog" aria-modal="true" aria-label="快捷指令">
+            <label class="command-search-row">
+                <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
+                <input id="commandSearch" type="search" placeholder="搜索站点、工具或操作…" autocomplete="off" role="combobox" aria-controls="commandResults" aria-expanded="true">
+                <kbd>ESC</kbd>
+            </label>
+            <div class="command-results" id="commandResults" role="listbox"></div>
+            <footer class="command-footer"><span><kbd>↑</kbd><kbd>↓</kbd> 选择</span><span><kbd>↵</kbd> 打开</span><span><kbd>Ctrl</kbd> <kbd>K</kbd> 快速唤起</span></footer>
+        </section>
     </div>
 
     <!-- 右键菜单 -->

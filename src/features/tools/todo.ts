@@ -1,6 +1,7 @@
 import { state, api, registerRemoteHandler } from '../../store';
 import { $, escHtml } from '../../dom';
 import type { Todo } from '../../types';
+import { renderHomeWidgets } from '../home-widgets';
 
 // ===== 工具：待办 =====
 
@@ -21,6 +22,7 @@ function renderInto(root: ParentNode): void {
 
 function renderTodos(): void {
     renderInto(document);
+    renderHomeWidgets();
     const overlay = $('#toolOverlay');
     if (overlay && overlay.classList.contains('active')) renderInto(overlay);
 }

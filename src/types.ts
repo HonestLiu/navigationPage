@@ -5,6 +5,8 @@ export interface NavItem {
     icon: string;
     color: string;
     category: string;
+    tags?: string[];
+    note?: string;
     sort_order?: number;
 }
 
@@ -60,5 +62,17 @@ export interface ToolConfig {
     enabled: boolean;
 }
 
+export interface HomeWidgetConfig {
+    id: 'clock' | 'todos' | 'notes';
+    name: string;
+    icon: string;
+    enabled: boolean;
+}
+
 // 导航项访问次数：key 为 navItemId（数字转字符串），value 为点击次数
 export type FrequentVisits = Record<string, number>;
+
+export interface RecentVisit {
+    id: number;
+    visitedAt: number;
+}
