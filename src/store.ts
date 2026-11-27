@@ -86,7 +86,7 @@ export function registerRemoteHandler(h: RemoteHandler): void {
     handlers.push(h);
 }
 
-// DNS 映射：把域名替换成内网 IP
+// 导航地址替换：仅在打开导航项时把匹配域名替换为指定 IP。
 export function resolveUrl(url: string): string {
     const map = state.dnsMap || [];
     for (const entry of map) {

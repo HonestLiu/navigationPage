@@ -146,15 +146,14 @@ async function bindAccountSettings(user: AccountUser): Promise<void> {
     if (logoutButton && isGuest) logoutButton.textContent = '退出访客模式';
     accountPanel.querySelectorAll<HTMLElement>('.account-sync-only').forEach(element => { element.hidden = isGuest; });
     accountPanel.querySelectorAll<HTMLElement>('.account-guest-only').forEach(element => { element.hidden = !isGuest; });
-    const admin = profile.querySelector<HTMLElement>('.account-admin-section');
-    if (admin) admin.hidden = user.role !== 'admin';
+    accountPanel.querySelectorAll<HTMLElement>('.account-admin-section').forEach(element => { element.hidden = user.role !== 'admin'; });
+    accountPanel.querySelectorAll<HTMLElement>('.account-member-only').forEach(element => { element.hidden = isGuest || user.role === 'admin'; });
     const logout = accountPanel.querySelector<HTMLButtonElement>('#accountLogoutBtn');
     if (logout) logout.hidden = isGuest;
     const guestAuth = accountPanel.querySelector<HTMLElement>('.account-inline-auth');
     if (guestAuth) guestAuth.hidden = !isGuest;
-    const emailRow = document.createElement('p'); emailRow.className = 'account-email-label';
-    emailRow.textContent = isGuest ? '访客模式 · 数据保存在此浏览器' : user.email;
-    profile.prepend(emailRow);
+    const emailRow = profile.querySelector<HTMLElement>('.account-email-label');
+    if (emailRow) emailRow.textContent = isGuest ? '访客模式' : user.email;
     const nicknameInput = profile.querySelector<HTMLInputElement>('#accountNickname')!;
     nicknameInput.value = user.nickname || (isGuest ? localStorage.getItem('nav_guest_nickname') || '访客' : '');
     const fileInput = profile.querySelector<HTMLInputElement>('#accountAvatarFile')!;
@@ -213,11 +212,23 @@ async function bindAccountSettings(user: AccountUser): Promise<void> {
             (event.target as HTMLFormElement).reset(); alert('密码已更新');
         } catch (error) { alert(error instanceof Error ? error.message : '修改密码失败'); }
     });
-    accountPanel.querySelector<HTMLButtonElement>('#accountInviteBtn')?.addEventListener('click', async () => {
-        const response = await fetch('/api/auth/invites', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-        const result = await readJson(response); if (!response.ok) { alert(result.error || '生成失败'); return; }
-        try { await navigator.clipboard.writeText(result.code); } catch { /* code is shown either way */ }
-        alert(`邀请码：${result.code}\n72 小时内有效`);
+    accountPanel.querySelector<HTMLButtonElement>('#accountInviteBtn')?.addEventListener('click', async event => {
+        const button = event.currentTarget as HTMLButtonElement;
+        button.disabled = true;
+        try {
+            const response = await fetch('/api/auth/invites', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+            const result = await readJson(response);
+            if (!response.ok) throw new Error(result.error || '生成失败');
+            accountPanel.querySelector<HTMLElement>('#accountInviteCode')!.textContent = result.code;
+            accountPanel.querySelector<HTMLElement>('#accountInviteResult')!.hidden = false;
+            try { await navigator.clipboard.writeText(result.code); } catch { /* code remains visible for manual copy */ }
+        } catch (error) { alert(error instanceof Error ? error.message : '邀请码生成失败'); }
+        finally { button.disabled = false; }
+    });
+    accountPanel.querySelector<HTMLButtonElement>('#accountInviteCopyBtn')?.addEventListener('click', async () => {
+        const code = accountPanel.querySelector<HTMLElement>('#accountInviteCode')?.textContent || '';
+        try { await navigator.clipboard.writeText(code); alert('邀请码已复制'); }
+        catch { alert('无法自动复制，请手动选择邀请码'); }
     });
     accountPanel.querySelector<HTMLButtonElement>('#accountLogoutBtn')?.addEventListener('click', async () => {
         await fetch('/api/auth/logout', { method: 'POST' });

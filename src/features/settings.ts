@@ -240,7 +240,7 @@ export async function deleteEngine(id: string): Promise<void> {
 // ===== DNS 映射 =====
 export function openDnsModal(index?: number): void {
     const isEdit = index !== undefined;
-    const title = $('#dnsModalTitle'); if (title) title.textContent = isEdit ? '编辑 DNS 映射' : '添加 DNS 映射';
+    const title = $('#dnsModalTitle'); if (title) title.textContent = isEdit ? '编辑地址替换规则' : '添加地址替换规则';
     const maps: DnsEntry[] = state.dnsMap || [];
     const idEl = $<HTMLInputElement>('#dnsEditIndex'); if (idEl) idEl.value = isEdit ? String(index) : '';
     const domainEl = $<HTMLInputElement>('#dnsEditDomain'); if (domainEl) domainEl.value = isEdit ? maps[index!].domain : '';
@@ -270,7 +270,7 @@ export async function renderDnsMap(): Promise<void> {
     state.dnsMap = await api.getKv('dns_map') || [];
     const list = $('#dnsMapList');
     if (!list) return;
-    if (state.dnsMap.length === 0) { list.innerHTML = '<div style="text-align:center;color:var(--text-secondary);font-size:12px;padding:12px;opacity:0.4;">暂无映射</div>'; return; }
+    if (state.dnsMap.length === 0) { list.innerHTML = '<div style="text-align:center;color:var(--text-secondary);font-size:12px;padding:12px;opacity:0.4;">暂无地址替换规则</div>'; return; }
     list.innerHTML = state.dnsMap.map((m, i) =>
         `<div class="dns-map-row" data-index="${i}"><div class="dns-map-icon"><i class="fas fa-server"></i></div><div class="dns-map-info"><div><span class="dns-map-domain">${escHtml(m.domain)}</span><span class="dns-map-arrow"><i class="fas fa-arrow-right"></i></span><span class="dns-map-ip">${escHtml(m.ip)}</span></div>${m.note ? `<div class="dns-map-note">${escHtml(m.note)}</div>` : ''}</div><div class="item-actions"><button class="edit-item" data-index="${i}"><i class="fas fa-edit"></i></button><button class="delete-item" data-index="${i}"><i class="fas fa-trash"></i></button></div></div>`
     ).join('');

@@ -61,7 +61,8 @@ function bindGlobalEvents(): void {
 
         // 面板外部点击关闭
         const sp = $('#settingsPanel');
-        if (sp && sp.classList.contains('active') && !sp.contains(t) && !t.closest('#sidebarSettings')) sp.classList.remove('active');
+        const modalInteraction = !!t.closest('.modal');
+        if (sp && sp.classList.contains('active') && !sp.contains(t) && !t.closest('#sidebarSettings') && !modalInteraction) sp.classList.remove('active');
         const wp = $('#wallpaperPanel');
         if (wp && wp.classList.contains('active') && !wp.contains(t) && !t.closest('#wallpaperFab')) wp.classList.remove('active');
 
