@@ -30,8 +30,8 @@ export async function startAuth(): Promise<void> {
     };
     try {
         const response = await fetch('/api/auth/status');
-        if (!response.ok) throw new Error('无法连接账号服务');
         const status = await readJson(response);
+        if (!response.ok) throw new Error([status.error, status.detail].filter(Boolean).join('：') || `账号接口请求失败（HTTP ${response.status}）`);
         if (status.user) { mountAccount(status.user); return; }
         mode = status.initialized ? 'login' : 'setup'; updateMode(); showGate();
     } catch (e) {
@@ -47,7 +47,7 @@ export async function startAuth(): Promise<void> {
             const endpoint = mode === 'setup' ? 'setup' : mode === 'register' ? 'register' : 'login';
             const response = await fetch(`/api/auth/${endpoint}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: ($('#authEmail') as HTMLInputElement).value, password: password.value, invite: invite.value }) });
             const result = await readJson(response);
-            if (!response.ok) throw new Error(result.error || '操作失败');
+        if (!response.ok) throw new Error([result.error, result.detail].filter(Boolean).join('：') || '操作失败');
             gate.hidden = true;
             mountAccount(result.user);
             window.location.reload();
