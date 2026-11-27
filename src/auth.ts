@@ -44,11 +44,12 @@ function updateLoginForm(form: HTMLFormElement, titleSelector: string, descripti
     if (title) title.textContent = setup ? '创建管理员账号' : registering ? '加入导航页' : '登录并同步';
     if (description) description.textContent = setup ? '创建首个账号' : registering ? '输入管理员提供的邀请码' : '使用账号同步你的导航数据';
     const inviteField = document.querySelector<HTMLElement>(inviteSelector); if (inviteField) inviteField.hidden = !registering;
+    const invite = document.querySelector<HTMLInputElement>(inviteInputSelector);
+    if (invite) { invite.required = registering; if (!registering) invite.value = ''; }
     const password = document.querySelector<HTMLInputElement>(passwordSelector); if (password) password.autocomplete = setup || registering ? 'new-password' : 'current-password';
     const submit = document.querySelector<HTMLButtonElement>(submitSelector); if (submit) submit.textContent = setup ? '创建管理员' : registering ? '注册并登录' : '登录';
     const switchButton = document.querySelector<HTMLButtonElement>(switchSelector);
     if (switchButton) { switchButton.hidden = setup; switchButton.textContent = registering ? '返回登录' : '使用邀请码注册'; }
-    const invite = document.querySelector<HTMLInputElement>(inviteInputSelector); if (invite && !registering) invite.value = '';
     if (!modal) form.dataset.mode = mode;
 }
 
@@ -200,6 +201,9 @@ function configureGuestAccountLogin(): void {
     const update = () => {
         const registering = mode === 'register'; const setup = mode === 'setup';
         form.querySelector<HTMLElement>('.account-inline-invite')!.hidden = !registering;
+        const invite = form.querySelector<HTMLInputElement>('#accountGuestInvite')!;
+        invite.required = registering;
+        if (!registering) invite.value = '';
         form.querySelector<HTMLInputElement>('#accountGuestPassword')!.autocomplete = setup || registering ? 'new-password' : 'current-password';
         form.querySelector<HTMLButtonElement>('#accountGuestSubmit')!.textContent = setup ? '创建管理员' : registering ? '注册并登录' : '登录';
         form.querySelector<HTMLButtonElement>('#accountGuestSwitch')!.hidden = setup;
