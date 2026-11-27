@@ -23,7 +23,8 @@ async function currentUser(request: Request, env: Env): Promise<User | null> {
 async function passwordHash(password: string, salt: Uint8Array): Promise<string> {
   const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
   const saltBuffer = new Uint8Array(salt).buffer;
-  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: saltBuffer, iterations: 210000, hash: 'SHA-256' }, key, 256);
+  // Cloudflare Workers Web Crypto currently caps PBKDF2 at 100,000 iterations.
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: saltBuffer, iterations: 100000, hash: 'SHA-256' }, key, 256);
   return b64(new Uint8Array(bits));
 }
 function sameOrigin(request: Request): boolean {
