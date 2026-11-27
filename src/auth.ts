@@ -1,4 +1,6 @@
 type AuthUser = { id: number; email: string; role: string };
+type AccountUser = AuthUser & { nickname?: string; avatar_url?: string };
+import { selectGuestMode, selectCloudUser, isGuestMode } from './store';
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 async function readJson(response: Response): Promise<any> {
     const text = await response.text();
@@ -6,72 +8,211 @@ async function readJson(response: Response): Promise<any> {
     catch { throw new Error(`账号接口返回了非 JSON 内容（HTTP ${response.status}）。请确认已部署 Worker 最新版本；响应：${text.slice(0, 100)}`); }
 }
 
-export async function startAuth(): Promise<void> {
-    if (!import.meta.env.PROD || (globalThis as any).chrome?.storage) return;
+let authInitialized = true;
+let modalMode: 'setup' | 'login' | 'register' = 'login';
+
+export async function startAuth(): Promise<boolean> {
+    if (!import.meta.env.PROD || (globalThis as any).chrome?.storage) return true;
     const gate = $('#authGate');
-    const form = $('#authForm') as HTMLFormElement;
-    const title = $('#authTitle'); const description = $('#authDescription');
-    const inviteField = $('#inviteField'); const invite = $('#authInvite') as HTMLInputElement;
-    const password = $('#authPassword') as HTMLInputElement;
-    const error = $('#authError'); const submit = $('#authSubmit') as HTMLButtonElement;
-    const switchButton = $('#authSwitch') as HTMLButtonElement;
-    let mode: 'setup' | 'login' | 'register' = 'login';
-    const showGate = () => { gate.hidden = false; };
-    const updateMode = () => {
-        const initial = mode === 'setup';
-        const registering = mode === 'register';
-        title.textContent = initial ? '创建管理员账号' : registering ? '加入导航页' : '欢迎回来';
-        description.textContent = initial ? '创建首个账号并管理邀请码' : registering ? '输入管理员提供的邀请码' : '登录后同步你的导航数据';
-        inviteField.hidden = !registering;
-        password.autocomplete = initial || registering ? 'new-password' : 'current-password';
-        submit.textContent = initial ? '创建管理员' : registering ? '注册并登录' : '登录';
-        switchButton.hidden = initial;
-        switchButton.textContent = registering ? '返回登录' : '使用邀请码注册';
-    };
     try {
         const response = await fetch('/api/auth/status');
         const status = await readJson(response);
         if (!response.ok) throw new Error([status.error, status.detail].filter(Boolean).join('：') || `账号接口请求失败（HTTP ${response.status}）`);
-        if (status.user) { mountAccount(status.user); return; }
-        mode = status.initialized ? 'login' : 'setup'; updateMode(); showGate();
-    } catch (e) {
-        mode = 'login'; updateMode(); showGate(); error.textContent = '账号服务暂不可用，请稍后刷新重试。';
-        return;
-    }
-    switchButton.addEventListener('click', () => {
-        mode = mode === 'register' ? 'login' : 'register'; error.textContent = ''; updateMode();
-    });
-    form.addEventListener('submit', async event => {
-        event.preventDefault(); submit.disabled = true; error.textContent = '';
-        try {
-            const endpoint = mode === 'setup' ? 'setup' : mode === 'register' ? 'register' : 'login';
-            const response = await fetch(`/api/auth/${endpoint}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: ($('#authEmail') as HTMLInputElement).value, password: password.value, invite: invite.value }) });
-            const result = await readJson(response);
-        if (!response.ok) throw new Error([result.error, result.detail].filter(Boolean).join('：') || '操作失败');
-            gate.hidden = true;
-            mountAccount(result.user);
-            window.location.reload();
-        } catch (e) { error.textContent = e instanceof Error ? e.message : '操作失败'; }
-        finally { submit.disabled = false; }
-    });
+        authInitialized = !!status.initialized;
+        if (status.user) { selectCloudUser(status.user.id); mountAccount(status.user); return true; }
+    } catch { authInitialized = true; }
+    localStorage.setItem('nav_guest_mode', '1');
+    selectGuestMode();
+    configureModal();
+    mountAccount({ id: 0, email: '访客模式', role: 'guest', nickname: localStorage.getItem('nav_guest_nickname') || '访客', avatar_url: localStorage.getItem('nav_guest_avatar') || '' });
+    return true;
 }
 
-function mountAccount(user: AuthUser): void {
-    const badge = document.createElement('div'); badge.className = 'account-badge';
-    const name = document.createElement('span'); name.textContent = user.email;
-    badge.appendChild(name);
-    if (user.role === 'admin') {
-        const invite = document.createElement('button'); invite.textContent = '生成邀请码';
-        invite.addEventListener('click', async () => {
-            const response = await fetch('/api/auth/invites', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-            const result = await response.json();
-            if (!response.ok) { alert(result.error || '生成失败'); return; }
-            let copied = false;
-            try { await navigator.clipboard.writeText(result.code); copied = true; } catch { /* show code if clipboard is unavailable */ }
-            alert(`邀请码：${result.code}\n72 小时内有效${copied ? '，已复制' : ''}`);
-        }); badge.appendChild(invite);
-    }
-    const logout = document.createElement('button'); logout.textContent = '退出';
-    logout.addEventListener('click', async () => { await fetch('/api/auth/logout', { method: 'POST' }); window.location.reload(); });
-    badge.appendChild(logout); document.body.appendChild(badge);
+function showLoginModal(): void {
+    modalMode = authInitialized ? 'login' : 'setup';
+    updateLoginForm($('#authForm'), '#authTitle', '#authDescription', '#inviteField', '#authInvite', '#authPassword', '#authSubmit', '#authSwitch', modalMode);
+    $('#authError').textContent = '';
+    $('#authGate').hidden = false;
+    ($('#authEmail') as HTMLInputElement).focus();
+}
+
+function updateLoginForm(form: HTMLFormElement, titleSelector: string, descriptionSelector: string, inviteSelector: string, inviteInputSelector: string, passwordSelector: string, submitSelector: string, switchSelector: string, mode: 'setup' | 'login' | 'register'): void {
+    const modal = form.id === 'authForm';
+    const registering = mode === 'register'; const setup = mode === 'setup';
+    const title = document.querySelector<HTMLElement>(titleSelector);
+    const description = document.querySelector<HTMLElement>(descriptionSelector);
+    if (title) title.textContent = setup ? '创建管理员账号' : registering ? '加入导航页' : '登录并同步';
+    if (description) description.textContent = setup ? '创建首个账号' : registering ? '输入管理员提供的邀请码' : '使用账号同步你的导航数据';
+    const inviteField = document.querySelector<HTMLElement>(inviteSelector); if (inviteField) inviteField.hidden = !registering;
+    const password = document.querySelector<HTMLInputElement>(passwordSelector); if (password) password.autocomplete = setup || registering ? 'new-password' : 'current-password';
+    const submit = document.querySelector<HTMLButtonElement>(submitSelector); if (submit) submit.textContent = setup ? '创建管理员' : registering ? '注册并登录' : '登录';
+    const switchButton = document.querySelector<HTMLButtonElement>(switchSelector);
+    if (switchButton) { switchButton.hidden = setup; switchButton.textContent = registering ? '返回登录' : '使用邀请码注册'; }
+    const invite = document.querySelector<HTMLInputElement>(inviteInputSelector); if (invite && !registering) invite.value = '';
+    if (!modal) form.dataset.mode = mode;
+}
+
+async function submitAuth(mode: 'setup' | 'login' | 'register', email: string, password: string, invite: string): Promise<any> {
+    const endpoint = mode === 'setup' ? 'setup' : mode === 'register' ? 'register' : 'login';
+    const response = await fetch(`/api/auth/${endpoint}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, invite }) });
+    const result = await readJson(response);
+    if (!response.ok) throw new Error([result.error, result.detail].filter(Boolean).join('：') || '操作失败');
+    return result;
+}
+
+function configureModal(): void {
+    const gate = $('#authGate'); const form = $('#authForm') as HTMLFormElement;
+    gate.addEventListener('click', event => { if (event.target === gate) gate.hidden = true; });
+    document.addEventListener('keydown', event => { if (event.key === 'Escape' && !gate.hidden) gate.hidden = true; });
+    form.addEventListener('submit', async event => {
+        event.preventDefault();
+        const submit = $('#authSubmit') as HTMLButtonElement; const error = $('#authError');
+        submit.disabled = true; error.textContent = '';
+        try {
+            const result = await submitAuth(modalMode, ($('#authEmail') as HTMLInputElement).value, ($('#authPassword') as HTMLInputElement).value, ($('#authInvite') as HTMLInputElement).value);
+            localStorage.removeItem('nav_guest_mode'); gate.hidden = true; window.location.reload();
+        } catch (e) { error.textContent = e instanceof Error ? e.message : '登录失败'; }
+        finally { submit.disabled = false; }
+    });
+    ($('#authSwitch') as HTMLButtonElement).addEventListener('click', () => {
+        modalMode = modalMode === 'register' ? 'login' : 'register';
+        updateLoginForm(form, '#authTitle', '#authDescription', '#inviteField', '#authInvite', '#authPassword', '#authSubmit', '#authSwitch', modalMode);
+        $('#authError').textContent = '';
+    });
+    $('#guestModeBtn').addEventListener('click', () => { gate.hidden = true; });
+}
+
+function mountAccount(user: AccountUser): void {
+    document.querySelector('.account-badge')?.remove();
+    const badge = document.createElement('button'); badge.className = 'account-badge'; badge.type = 'button'; badge.title = '账号设置';
+    const avatar = document.createElement('span'); avatar.className = 'account-avatar';
+    if (user.avatar_url) { const img = document.createElement('img'); img.src = user.avatar_url; img.alt = ''; avatar.appendChild(img); }
+    else avatar.textContent = (user.nickname || user.email || '访').trim().slice(0, 1).toUpperCase();
+    const name = document.createElement('span'); name.className = 'account-name'; name.textContent = user.nickname || user.email;
+    badge.append(avatar, name);
+    badge.addEventListener('click', () => {
+        if (user.role === 'guest') { showLoginModal(); return; }
+        openAccountSettings();
+    });
+    document.body.appendChild(badge);
+    bindAccountSettings(user);
+}
+
+async function bindAccountSettings(user: AccountUser): Promise<void> {
+    const profile = document.querySelector<HTMLElement>('#accountProfileForm');
+    if (!profile || profile.dataset.bound) return;
+    profile.dataset.bound = 'true';
+    const accountPanel = profile.parentElement!;
+    const isGuest = user.role === 'guest' || isGuestMode;
+    const logoutButton = profile.querySelector<HTMLButtonElement>('#accountLogoutBtn');
+    if (logoutButton && isGuest) logoutButton.textContent = '退出访客模式';
+    accountPanel.querySelectorAll<HTMLElement>('.account-sync-only').forEach(element => { element.hidden = isGuest; });
+    accountPanel.querySelectorAll<HTMLElement>('.account-guest-only').forEach(element => { element.hidden = !isGuest; });
+    const admin = profile.querySelector<HTMLElement>('.account-admin-section');
+    if (admin) admin.hidden = user.role !== 'admin';
+    const logout = accountPanel.querySelector<HTMLButtonElement>('#accountLogoutBtn');
+    if (logout) logout.hidden = isGuest;
+    const guestAuth = accountPanel.querySelector<HTMLElement>('.account-inline-auth');
+    if (guestAuth) guestAuth.hidden = !isGuest;
+    const emailRow = document.createElement('p'); emailRow.className = 'account-email-label';
+    emailRow.textContent = isGuest ? '访客模式 · 数据保存在此浏览器' : user.email;
+    profile.prepend(emailRow);
+    const nicknameInput = profile.querySelector<HTMLInputElement>('#accountNickname')!;
+    nicknameInput.value = user.nickname || (isGuest ? localStorage.getItem('nav_guest_nickname') || '访客' : '');
+    const fileInput = profile.querySelector<HTMLInputElement>('#accountAvatarFile')!;
+    let avatarData = user.avatar_url || '';
+    const preview = profile.querySelector<HTMLImageElement>('#accountAvatarPreview')!;
+    const updateAvatar = () => {
+        preview.src = avatarData || '';
+        preview.hidden = !avatarData;
+        profile.querySelector<HTMLElement>('#accountAvatarFallback')!.textContent = (nicknameInput.value || user.email || '访').slice(0, 1).toUpperCase();
+        const badgeAvatar = document.querySelector<HTMLElement>('.account-avatar')!;
+        badgeAvatar.replaceChildren();
+        if (avatarData) { const img = document.createElement('img'); img.src = avatarData; img.alt = ''; badgeAvatar.appendChild(img); }
+        else badgeAvatar.textContent = (nicknameInput.value || user.email || '访').slice(0, 1).toUpperCase();
+        document.querySelector('.account-name')!.textContent = nicknameInput.value || user.email;
+    };
+    if (avatarData) { preview.src = avatarData; preview.hidden = false; }
+    nicknameInput.addEventListener('input', updateAvatar);
+    fileInput.addEventListener('change', async () => {
+        const file = fileInput.files?.[0]; if (!file) return;
+        if (!file.type.startsWith('image/')) { alert('请选择图片文件'); return; }
+        try {
+            const bitmap = await createImageBitmap(file); const canvas = document.createElement('canvas');
+            canvas.width = 160; canvas.height = 160;
+            const ctx = canvas.getContext('2d')!; const side = Math.min(bitmap.width, bitmap.height);
+            ctx.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 160, 160); bitmap.close();
+            avatarData = await new Promise<string>((resolve, reject) => canvas.toBlob(blob => {
+                if (!blob || blob.size > 100_000) return reject(new Error('头像压缩失败'));
+                const reader = new FileReader(); reader.onload = () => resolve(reader.result as string); reader.onerror = () => reject(new Error('读取失败')); reader.readAsDataURL(blob);
+            }, 'image/webp', 0.78)); updateAvatar();
+        } catch (error) { alert(error instanceof Error ? error.message : '头像处理失败'); }
+    });
+    const saveProfile = async () => {
+        const nickname = nicknameInput.value.trim();
+        try {
+            if (isGuest) {
+                localStorage.setItem('nav_guest_nickname', nickname || '访客');
+                localStorage.setItem('nav_guest_avatar', avatarData);
+            } else {
+                const response = await fetch('/api/auth/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nickname, avatar_url: avatarData }) });
+                const result = await readJson(response); if (!response.ok) throw new Error(result.error || result.detail || '保存失败');
+            }
+            alert('账号资料已保存');
+        } catch (error) { alert(error instanceof Error ? error.message : '保存失败'); }
+    };
+    profile.querySelector('#accountSaveProfileBtn')?.addEventListener('click', saveProfile);
+    profile.querySelector('#accountSaveGuestBtn')?.addEventListener('click', saveProfile);
+    accountPanel.querySelector<HTMLFormElement>('#accountPasswordForm')?.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (isGuest) return;
+        const oldPassword = (profile.querySelector<HTMLInputElement>('#accountOldPassword')!).value;
+        const newPassword = (profile.querySelector<HTMLInputElement>('#accountNewPassword')!).value;
+        try {
+            const response = await fetch('/api/auth/password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ oldPassword, newPassword }) });
+            const result = await readJson(response); if (!response.ok) throw new Error(result.error || '修改密码失败');
+            (event.target as HTMLFormElement).reset(); alert('密码已更新');
+        } catch (error) { alert(error instanceof Error ? error.message : '修改密码失败'); }
+    });
+    accountPanel.querySelector<HTMLButtonElement>('#accountInviteBtn')?.addEventListener('click', async () => {
+        const response = await fetch('/api/auth/invites', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const result = await readJson(response); if (!response.ok) { alert(result.error || '生成失败'); return; }
+        try { await navigator.clipboard.writeText(result.code); } catch { /* code is shown either way */ }
+        alert(`邀请码：${result.code}\n72 小时内有效`);
+    });
+    accountPanel.querySelector<HTMLButtonElement>('#accountLogoutBtn')?.addEventListener('click', async () => {
+        await fetch('/api/auth/logout', { method: 'POST' });
+        localStorage.setItem('nav_guest_mode', '1');
+        window.location.reload();
+    });
+    if (isGuest) configureGuestAccountLogin();
+}
+
+function openAccountSettings(): void {
+    document.querySelector<HTMLButtonElement>('#sidebarSettings')?.click();
+    window.setTimeout(() => document.querySelector<HTMLButtonElement>('.settings-nav-item[data-tab="account"]')?.click(), 0);
+}
+
+function configureGuestAccountLogin(): void {
+    const form = document.querySelector<HTMLFormElement>('#accountGuestAuthForm'); if (!form || form.dataset.bound) return;
+    form.dataset.bound = 'true';
+    let mode: 'setup' | 'login' | 'register' = authInitialized ? 'login' : 'setup';
+    const update = () => {
+        const registering = mode === 'register'; const setup = mode === 'setup';
+        form.querySelector<HTMLElement>('.account-inline-invite')!.hidden = !registering;
+        form.querySelector<HTMLInputElement>('#accountGuestPassword')!.autocomplete = setup || registering ? 'new-password' : 'current-password';
+        form.querySelector<HTMLButtonElement>('#accountGuestSubmit')!.textContent = setup ? '创建管理员' : registering ? '注册并登录' : '登录';
+        form.querySelector<HTMLButtonElement>('#accountGuestSwitch')!.hidden = setup;
+        form.querySelector<HTMLButtonElement>('#accountGuestSwitch')!.textContent = registering ? '返回登录' : '使用邀请码注册';
+    };
+    update();
+    form.querySelector<HTMLButtonElement>('#accountGuestSwitch')!.addEventListener('click', () => { mode = mode === 'register' ? 'login' : 'register'; update(); });
+    form.addEventListener('submit', async event => {
+        event.preventDefault();
+        const error = form.querySelector<HTMLElement>('#accountGuestError')!; error.textContent = '';
+        try {
+            await submitAuth(mode, form.querySelector<HTMLInputElement>('#accountGuestEmail')!.value, form.querySelector<HTMLInputElement>('#accountGuestPassword')!.value, form.querySelector<HTMLInputElement>('#accountGuestInvite')!.value);
+            localStorage.removeItem('nav_guest_mode'); window.location.reload();
+        } catch (e) { error.textContent = e instanceof Error ? e.message : '登录失败'; }
+    });
 }

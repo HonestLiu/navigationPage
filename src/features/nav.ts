@@ -26,9 +26,9 @@ export function renderCategoryTabs(): void {
     tabs.querySelectorAll('.category-tab').forEach(tab => {
         tab.addEventListener('click', async () => {
             state.currentCategory = (tab as HTMLElement).dataset.category!;
-            await api.setKv('current_category', state.currentCategory);
             renderCategoryTabs();
             renderNavItems();
+            void api.setKv('current_category', state.currentCategory).catch(error => console.warn('Could not save selected category.', error));
         });
     });
     const title = $('#currentCategoryTitle');

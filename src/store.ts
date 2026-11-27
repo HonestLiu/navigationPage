@@ -6,7 +6,17 @@ export const isExtension: boolean =
     typeof (globalThis as any).chrome !== 'undefined' && !!(globalThis as any).chrome.storage;
 
 // 后端按运行环境自动选择：扩展走本地存储，web 走服务端 API
-export const api: Backend = isExtension ? new ChromeStore() : (import.meta.env.PROD ? new CloudStore() : new LocalStore());
+export let isGuestMode = false;
+export let api: Backend = isExtension ? new ChromeStore() : (import.meta.env.PROD ? new CloudStore() : new LocalStore());
+
+export function selectGuestMode(): void {
+    isGuestMode = true;
+    api = new LocalStore();
+}
+
+export function selectCloudUser(id: number): void {
+    if (api instanceof CloudStore) api.setUserId(id);
+}
 
 export const state = {
     currentCategory: '常用',

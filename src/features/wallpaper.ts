@@ -100,33 +100,59 @@ async function fetchBingWallpaper(idx: number): Promise<void> {
 export async function fetchBingWallpaperDefault(): Promise<void> { await fetchBingWallpaper(0); }
 export async function fetchRandomBingWallpaper(): Promise<void> { await fetchBingWallpaper(Math.floor(Math.random() * 8)); }
 
+// The data URL is stored both as the current wallpaper and in one history entry.
+// Keep enough headroom for base64 expansion and the rest of the user's settings.
+const WALLPAPER_SYNC_LIMIT = 220_000;
+
+function canvasBlob(canvas: HTMLCanvasElement, type: string, quality: number): Promise<Blob> {
+    return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('浏览器无法压缩该图片')), type, quality));
+}
+
+async function compressWallpaper(file: File): Promise<string> {
+    const bitmap = await createImageBitmap(file);
+    try {
+        let scale = Math.min(1, 1920 / Math.max(bitmap.width, bitmap.height));
+        for (let resize = 0; resize < 8; resize++, scale *= 0.82) {
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+            canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+            const context = canvas.getContext('2d');
+            if (!context) throw new Error('无法处理图片');
+            context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+            for (const quality of [0.82, 0.72, 0.62, 0.52, 0.42]) {
+                const blob = await canvasBlob(canvas, 'image/webp', quality);
+                if (blob.type === 'image/webp' && blob.size <= WALLPAPER_SYNC_LIMIT) {
+                    return await new Promise<string>((resolve, reject) => {
+                        const reader = new FileReader();
+                        reader.onload = () => resolve(reader.result as string);
+                        reader.onerror = () => reject(new Error('读取压缩图片失败'));
+                        reader.readAsDataURL(blob);
+                    });
+                }
+            }
+        }
+        throw new Error('图片无法压缩到云端同步限制以内');
+    } finally { bitmap.close(); }
+}
+
 async function uploadWallpaper(e: Event): Promise<void> {
     const file = (e.target as HTMLInputElement).files?.[0];
     if (!file) return;
-    const ext = file.name.split('.').pop() || 'jpg';
-    const reader = new FileReader();
-    reader.onload = async (ev) => {
-        const progress = $('#wallpaperProgress');
-        if (progress) progress.style.display = 'flex';
-        try {
-            {
-                // 壁纸保存在浏览器本地；限制体积避免填满 localStorage。
-                const dataUrl = ev.target!.result as string;
-                if (dataUrl.length > 4_000_000) throw new Error('壁纸过大');
-                applyWallpaperStyle(dataUrl);
-                detectWallpaperBrightness(dataUrl);
-                await api.setKv('wallpaper', { url: dataUrl, timestamp: Date.now() });
-                const hist = await api.getKv('wallpaper_history') || [];
-                hist.unshift({ url: dataUrl, name: file.name });
-                if (hist.length > 8) hist.splice(8);
-                await api.setKv('wallpaper_history', hist);
-                await updateWallpaperPreview();
-                await renderWallpaperHistory();
-            }
-        } catch (err) { alert('上传失败'); }
-        if (progress) progress.style.display = 'none';
-    };
-    reader.readAsDataURL(file);
+    const progress = $('#wallpaperProgress');
+    if (progress) progress.style.display = 'flex';
+    try {
+        const dataUrl = await compressWallpaper(file);
+        applyWallpaperStyle(dataUrl);
+        detectWallpaperBrightness(dataUrl);
+        await api.setKv('wallpaper', { url: dataUrl, timestamp: Date.now() });
+        const hist = (await api.getKv('wallpaper_history') || []).filter((item: { url?: string }) => !item.url?.startsWith('data:image/'));
+        hist.unshift({ url: dataUrl, name: file.name });
+        if (hist.length > 8) hist.splice(8);
+        await api.setKv('wallpaper_history', hist);
+        await updateWallpaperPreview();
+        await renderWallpaperHistory();
+    } catch (err) { alert(err instanceof Error ? `壁纸保存失败：${err.message}` : '壁纸保存失败'); }
+    if (progress) progress.style.display = 'none';
     (e.target as HTMLInputElement).value = '';
 }
 
