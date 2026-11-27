@@ -10,21 +10,57 @@ async function readJson(response: Response): Promise<any> {
 
 let authInitialized = true;
 let modalMode: 'setup' | 'login' | 'register' = 'login';
+let syncGuestAuthMode: ((initialized: boolean) => void) | null = null;
+const CACHED_ACCOUNT_KEY = 'nav_cached_account';
+
+function readCachedAccount(): AccountUser | null {
+    try {
+        const user = JSON.parse(localStorage.getItem(CACHED_ACCOUNT_KEY) || 'null') as AccountUser | null;
+        return user && Number.isFinite(user.id) && user.id > 0 ? user : null;
+    } catch { return null; }
+}
 
 export async function startAuth(): Promise<boolean> {
     if (!import.meta.env.PROD || (globalThis as any).chrome?.storage) return true;
-    const gate = $('#authGate');
+    const cachedUser = readCachedAccount();
+    if (cachedUser) {
+        selectCloudUser(cachedUser.id);
+        mountAccount(cachedUser);
+    } else {
+        selectGuestMode();
+        configureModal();
+        mountAccount({ id: 0, email: '访客模式', role: 'guest', nickname: localStorage.getItem('nav_guest_nickname') || '访客', avatar_url: localStorage.getItem('nav_guest_avatar') || '' });
+    }
     try {
         const response = await fetch('/api/auth/status');
         const status = await readJson(response);
         if (!response.ok) throw new Error([status.error, status.detail].filter(Boolean).join('：') || `账号接口请求失败（HTTP ${response.status}）`);
         authInitialized = !!status.initialized;
-        if (status.user) { selectCloudUser(status.user.id); mountAccount(status.user); return true; }
-    } catch { authInitialized = true; }
-    localStorage.setItem('nav_guest_mode', '1');
-    selectGuestMode();
-    configureModal();
-    mountAccount({ id: 0, email: '访客模式', role: 'guest', nickname: localStorage.getItem('nav_guest_nickname') || '访客', avatar_url: localStorage.getItem('nav_guest_avatar') || '' });
+        if (status.user) {
+            const user = status.user as AccountUser;
+            localStorage.setItem(CACHED_ACCOUNT_KEY, JSON.stringify(user));
+            localStorage.removeItem('nav_guest_mode');
+            if (cachedUser?.id !== user.id) {
+                selectCloudUser(user.id);
+                mountAccount(user);
+                // First authenticated visit (or account switch): start once more with
+                // the correct per-account cache as the synchronous boot source.
+                if (!cachedUser) window.location.reload();
+            } else mountAccount(user);
+            return true;
+        }
+        syncGuestAuthMode?.(authInitialized);
+        localStorage.removeItem(CACHED_ACCOUNT_KEY);
+        if (cachedUser) {
+            selectGuestMode();
+            configureModal();
+            mountAccount({ id: 0, email: '访客模式', role: 'guest', nickname: localStorage.getItem('nav_guest_nickname') || '访客', avatar_url: localStorage.getItem('nav_guest_avatar') || '' });
+            window.location.reload();
+        }
+    } catch {
+        // When offline, keep the cached account identity and its local data visible.
+        // With no account cache, the page is already running in guest mode.
+    }
     return true;
 }
 
@@ -71,6 +107,7 @@ function configureModal(): void {
         submit.disabled = true; error.textContent = '';
         try {
             const result = await submitAuth(modalMode, ($('#authEmail') as HTMLInputElement).value, ($('#authPassword') as HTMLInputElement).value, ($('#authInvite') as HTMLInputElement).value);
+            if (result.user) localStorage.setItem(CACHED_ACCOUNT_KEY, JSON.stringify(result.user));
             localStorage.removeItem('nav_guest_mode'); gate.hidden = true; window.location.reload();
         } catch (e) { error.textContent = e instanceof Error ? e.message : '登录失败'; }
         finally { submit.disabled = false; }
@@ -158,6 +195,7 @@ async function bindAccountSettings(user: AccountUser): Promise<void> {
             } else {
                 const response = await fetch('/api/auth/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nickname, avatar_url: avatarData }) });
                 const result = await readJson(response); if (!response.ok) throw new Error(result.error || result.detail || '保存失败');
+                if (result.user) localStorage.setItem(CACHED_ACCOUNT_KEY, JSON.stringify(result.user));
             }
             alert('账号资料已保存');
         } catch (error) { alert(error instanceof Error ? error.message : '保存失败'); }
@@ -183,6 +221,7 @@ async function bindAccountSettings(user: AccountUser): Promise<void> {
     });
     accountPanel.querySelector<HTMLButtonElement>('#accountLogoutBtn')?.addEventListener('click', async () => {
         await fetch('/api/auth/logout', { method: 'POST' });
+        localStorage.removeItem(CACHED_ACCOUNT_KEY);
         localStorage.setItem('nav_guest_mode', '1');
         window.location.reload();
     });
@@ -198,6 +237,7 @@ function configureGuestAccountLogin(): void {
     const form = document.querySelector<HTMLFormElement>('#accountGuestAuthForm'); if (!form || form.dataset.bound) return;
     form.dataset.bound = 'true';
     let mode: 'setup' | 'login' | 'register' = authInitialized ? 'login' : 'setup';
+    let userSelectedMode = false;
     const update = () => {
         const registering = mode === 'register'; const setup = mode === 'setup';
         form.querySelector<HTMLElement>('.account-inline-invite')!.hidden = !registering;
@@ -210,12 +250,16 @@ function configureGuestAccountLogin(): void {
         form.querySelector<HTMLButtonElement>('#accountGuestSwitch')!.textContent = registering ? '返回登录' : '使用邀请码注册';
     };
     update();
-    form.querySelector<HTMLButtonElement>('#accountGuestSwitch')!.addEventListener('click', () => { mode = mode === 'register' ? 'login' : 'register'; update(); });
+    syncGuestAuthMode = initialized => {
+        if (!userSelectedMode) { mode = initialized ? 'login' : 'setup'; update(); }
+    };
+    form.querySelector<HTMLButtonElement>('#accountGuestSwitch')!.addEventListener('click', () => { userSelectedMode = true; mode = mode === 'register' ? 'login' : 'register'; update(); });
     form.addEventListener('submit', async event => {
         event.preventDefault();
         const error = form.querySelector<HTMLElement>('#accountGuestError')!; error.textContent = '';
         try {
-            await submitAuth(mode, form.querySelector<HTMLInputElement>('#accountGuestEmail')!.value, form.querySelector<HTMLInputElement>('#accountGuestPassword')!.value, form.querySelector<HTMLInputElement>('#accountGuestInvite')!.value);
+            const result = await submitAuth(mode, form.querySelector<HTMLInputElement>('#accountGuestEmail')!.value, form.querySelector<HTMLInputElement>('#accountGuestPassword')!.value, form.querySelector<HTMLInputElement>('#accountGuestInvite')!.value);
+            if (result.user) localStorage.setItem(CACHED_ACCOUNT_KEY, JSON.stringify(result.user));
             localStorage.removeItem('nav_guest_mode'); window.location.reload();
         } catch (e) { error.textContent = e instanceof Error ? e.message : '登录失败'; }
     });

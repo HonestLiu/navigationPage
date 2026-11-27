@@ -11,7 +11,14 @@ export function selectGuestMode(): void {
 }
 
 export function selectCloudUser(id: number): void {
-    if (api instanceof CloudStore) api.setUserId(id);
+    if (api instanceof CloudStore) {
+        api.setUserId(id);
+        api.setRemoteChangeHandler(data => {
+            for (const [key, value] of Object.entries(data)) handlers.forEach(handler => handler('kv', key, value));
+            if (Object.prototype.hasOwnProperty.call(data, 'nav')) handlers.forEach(handler => handler('nav_change', '', data.nav));
+            if (Object.prototype.hasOwnProperty.call(data, 'engines')) handlers.forEach(handler => handler('engine_change', '', data.engines));
+        });
+    }
 }
 
 export const state = {
