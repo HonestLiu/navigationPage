@@ -1,4 +1,4 @@
-import { state, api, registerRemoteHandler, resolveUrl, isExtension } from '../store';
+import { state, api, registerRemoteHandler, resolveUrl } from '../store';
 import { $, $$, escHtml } from '../dom';
 import type { NavItem, FrequentVisits, RecentVisit } from '../types';
 
@@ -273,22 +273,8 @@ export async function fetchFavicon(): Promise<void> {
     btn?.classList.add('loading');
     $$('.icon-option').forEach(o => o.classList.remove('selected'));
     try {
-        if (isExtension) {
-            // 扩展版无服务端代理：直接取 Google Favicon 服务的图片地址（img 标签可跨域加载）
-            const domain = new URL(url).hostname;
-            applyFavicon('https://www.google.com/s2/favicons?domain=' + domain + '&sz=128');
-        } else {
-            const res = await fetch('/api/favicon?url=' + encodeURIComponent(url), { signal: AbortSignal.timeout(15000) });
-            if (res.ok) {
-                const blob = await res.blob();
-                const dataUrl = await new Promise<string>((resolve) => {
-                    const reader = new FileReader();
-                    reader.onload = () => resolve(reader.result as string);
-                    reader.readAsDataURL(blob);
-                });
-                applyFavicon(dataUrl);
-            }
-        }
+        const domain = new URL(url).hostname;
+        applyFavicon('https://www.google.com/s2/favicons?domain=' + domain + '&sz=128');
     } catch (e) {}
     btn?.classList.remove('loading');
 }
@@ -310,30 +296,6 @@ function applyFavicon(iconUrl: string): void {
 }
 
 // ===== 常去的网站 =====
-// 插件里 chrome.storage.local.set 是异步的，跨标签页偶发竞态（点完立刻开新标签，会读不到刚写的访问数）。
-// 因此插件版额外用 localStorage 做同步兜底，Web 版只用服务端 KV。
-const FREQUENT_LOCAL_KEY = 'frequent_visits';
-
-function loadFrequentLocal(): FrequentVisits {
-    try {
-        const raw = localStorage.getItem(FREQUENT_LOCAL_KEY);
-        if (!raw) return {};
-        const obj = JSON.parse(raw);
-        return (obj && typeof obj === 'object') ? obj as FrequentVisits : {};
-    } catch (e) { return {}; }
-}
-
-function saveFrequentLocal(visits: FrequentVisits): void {
-    try { localStorage.setItem(FREQUENT_LOCAL_KEY, JSON.stringify(visits)); } catch (e) { /* ignore */ }
-}
-
-function mergeVisits(a: FrequentVisits, b: FrequentVisits): FrequentVisits {
-    // 同一导航项取较大值，避免插件中异步写入和 localStorage 兜底之间互相覆盖丢失访问数
-    const out: FrequentVisits = { ...a };
-    for (const k of Object.keys(b)) out[k] = Math.max(out[k] || 0, b[k] || 0);
-    return out;
-}
-
 function navIconHtml(item: NavItem): string {
     const isImg = item.icon && !item.icon.startsWith('fa-');
     return isImg
@@ -349,16 +311,9 @@ export async function recordVisit(itemId: string): Promise<void> {
     if (now - last < VISIT_COOLDOWN_MS) return; // 短时间重复点击视为一次
     lastVisitTs.set(itemId, now);
 
-    // 插件版：优先以 localStorage 的旧值作为底（避免和异步 chrome.storage 写入竞态），再 +1
-    let visits: FrequentVisits;
-    if (isExtension) {
-        visits = mergeVisits(loadFrequentLocal(), state.frequentVisits || {});
-    } else {
-        visits = { ...(state.frequentVisits || {}) };
-    }
+    const visits: FrequentVisits = { ...(state.frequentVisits || {}) };
     visits[itemId] = (visits[itemId] || 0) + 1;
     state.frequentVisits = visits;
-    if (isExtension) saveFrequentLocal(visits);
     renderFrequentSites();
 
     // 持久化失败不影响本次渲染；后续 SSE 同步来时会被覆盖
@@ -448,7 +403,6 @@ export async function clearFrequentVisits(): Promise<void> {
     if (!confirm('确定清空常去的网站记录？')) return;
     state.frequentVisits = {};
     lastVisitTs.clear();
-    if (isExtension) saveFrequentLocal({});
     try { await api.setKv('frequent_visits', {}); } catch (e) { /* ignore */ }
     renderFrequentSites();
 }
@@ -461,10 +415,6 @@ export function renderFrequentSites(): void {
         section.innerHTML = '';
         renderVisitHistory();
         return;
-    }
-    // 插件版：每次渲染前合并 localStorage 与 state，避免异步 set 漏写导致列表消失
-    if (isExtension) {
-        state.frequentVisits = mergeVisits(loadFrequentLocal(), state.frequentVisits || {});
     }
     const visits = state.frequentVisits || {};
     // 按访问次数倒序；找不到对应导航项（已被删除）的忽略；最多展示 N 个

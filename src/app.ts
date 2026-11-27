@@ -1,4 +1,4 @@
-import { state, api, isExtension, DEFAULT_ENGINES, DEFAULT_NAV_ITEMS, DEFAULT_CATEGORY_ORDER } from './store';
+import { state, api, DEFAULT_ENGINES, DEFAULT_NAV_ITEMS, DEFAULT_CATEGORY_ORDER } from './store';
 import { $, $$, escHtml } from './dom';
 import * as theme from './theme';
 import * as search from './features/search';
@@ -6,7 +6,6 @@ import * as engines from './features/engines';
 import * as nav from './features/nav';
 import * as settings from './features/settings';
 import * as wallpaper from './features/wallpaper';
-import * as airDrop from './features/airdrop';
 import { initHitokoto } from './features/hitokoto';
 import { initTools, expandTool, closeOverlay } from './features/tools';
 import { initNotesView } from './features/tools/notes';
@@ -65,8 +64,6 @@ function bindGlobalEvents(): void {
         if (sp && sp.classList.contains('active') && !sp.contains(t) && !t.closest('#sidebarSettings')) sp.classList.remove('active');
         const wp = $('#wallpaperPanel');
         if (wp && wp.classList.contains('active') && !wp.contains(t) && !t.closest('#wallpaperFab')) wp.classList.remove('active');
-        const ap = $('#airDropPanel');
-        if (ap && ap.classList.contains('active') && !ap.contains(t) && !t.closest('#airDropFab')) ap.classList.remove('active');
 
         // 关闭搜索建议
         if (!t.closest('.search-section')) search.closeSuggestions();
@@ -111,10 +108,6 @@ export async function init(): Promise<void> {
     const copyrightYear = document.getElementById('copyrightYear');
     if (copyrightYear) copyrightYear.textContent = String(new Date().getFullYear());
 
-    // 文件互传需要服务端存储，静态网页不提供失效的上传入口。
-    document.getElementById('airDropFab')?.remove();
-    document.getElementById('airDropPanel')?.remove();
-
     // 加载持久化状态
     state.currentCategory = (await api.getKv('current_category')) || '常用';
     state.currentTheme = (await api.getKv('theme')) || 'dark';
@@ -129,18 +122,7 @@ export async function init(): Promise<void> {
     state.navItems = await api.getNavItems();
     state.engines = await api.getEngines();
     state.currentEngine = (await api.getKv('current_engine')) || 'google';
-    // 插件版：合并 localStorage 兜底（同步、不会漏）和 chrome.storage（跨标签同步源）
-    if (isExtension) {
-        try {
-            const local = JSON.parse(localStorage.getItem('frequent_visits') || '{}') || {};
-            const remote = (await api.getKv('frequent_visits')) || {};
-            const merged: Record<string, number> = { ...(local as any) };
-            for (const k of Object.keys(remote)) merged[k] = Math.max(merged[k] || 0, (remote as any)[k] || 0);
-            state.frequentVisits = merged;
-        } catch (e) { state.frequentVisits = (await api.getKv('frequent_visits')) || {}; }
-    } else {
-        state.frequentVisits = (await api.getKv('frequent_visits')) || {};
-    }
+    state.frequentVisits = (await api.getKv('frequent_visits')) || {};
     state.recentVisits = (await api.getKv('recent_visits')) || [];
 
     // 确保默认导航与搜索引擎存在（按 id 补全，不覆盖用户已添加/修改的内容）

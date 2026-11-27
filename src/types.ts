@@ -45,16 +45,6 @@ export interface DnsEntry {
     note?: string;
 }
 
-export interface AirDropFile {
-    id: string;
-    name: string;
-    size: number;
-    mime: string;
-    expiresAt: number;
-    createdAt: number;
-    downloadUrl: string;
-}
-
 export interface ToolConfig {
     id: string;
     name: string;

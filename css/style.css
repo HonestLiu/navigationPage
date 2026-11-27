@@ -92,7 +92,7 @@
 /* ---------- 玻璃质感工具（用于各表面） ---------- */
 .glass,
 .sidebar, .search-box, .nav-item, .tool-card, .settings-modal,
-.modal-content, .wallpaper-panel, .airDrop-panel, .context-menu,
+.modal-content, .wallpaper-panel, .context-menu,
 .tool-overlay, .notes-view, .panel-glass {
   background: var(--glass-bg);
   backDrop-filter: blur(var(--glass-blur)) saturate(170%);
@@ -939,7 +939,7 @@ textarea { resize: vertical; }
 /* ============================================================
    悬浮按钮（FAB）
    ============================================================ */
-.wallpaper-fab, .airDrop-fab {
+.wallpaper-fab {
   position: fixed; right: 22px; width: 52px; height: 52px; border-radius: 18px;
   display: flex; align-items: center; justify-content: center; font-size: 19px;
   color: var(--text); z-index: 40;
@@ -951,8 +951,7 @@ textarea { resize: vertical; }
   transition: transform .2s, box-shadow .2s, color .2s;
 }
 .wallpaper-fab { bottom: 84px; }
-.airDrop-fab { bottom: 22px; }
-.wallpaper-fab:hover, .airDrop-fab:hover { transform: translateY(-3px) scale(1.05); color: var(--accent); box-shadow: 0 12px 30px var(--accent-glow), inset 0 1px 0 var(--glass-hi); }
+.wallpaper-fab:hover { transform: translateY(-3px) scale(1.05); color: var(--accent); box-shadow: 0 12px 30px var(--accent-glow), inset 0 1px 0 var(--glass-hi); }
 
 /* ============================================================
    设置面板
@@ -1130,18 +1129,16 @@ textarea { resize: vertical; }
 /* ============================================================
    壁纸面板
    ============================================================ */
-.wallpaper-panel, .airDrop-panel {
+.wallpaper-panel {
   position: fixed; top: 0; right: 0; bottom: 0; width: min(420px, 94vw);
   border-radius: 28px 0 0 28px; border-right: none; border-top: none; border-bottom: none;
   display: flex; flex-direction: column; z-index: 60; transform: translateX(100%);
   transition: transform .32s cubic-bezier(.2,.8,.2,1);
 }
-.wallpaper-panel.active, .airDrop-panel.active { transform: translateX(0); }
-.wallpaper-header, .airDrop-header { display: flex; align-items: center; justify-content: space-between; padding: 20px 22px; border-bottom: 1px solid var(--glass-brd); }
-.wallpaper-header h3, .airDrop-title h3 { font-size: 18px; font-weight: 700; }
-.airDrop-title { display: flex; align-items: center; gap: 10px; }
-.airDrop-title i { color: var(--accent); font-size: 19px; }
-.wallpaper-content, .airDrop-content { padding: 20px 22px; overflow-y: auto; flex: 1; }
+.wallpaper-panel.active { transform: translateX(0); }
+.wallpaper-header { display: flex; align-items: center; justify-content: space-between; padding: 20px 22px; border-bottom: 1px solid var(--glass-brd); }
+.wallpaper-header h3 { font-size: 18px; font-weight: 700; }
+.wallpaper-content { padding: 20px 22px; overflow-y: auto; flex: 1; }
 .current-wallpaper { position: relative; border-radius: var(--r-sm); overflow: hidden; margin-bottom: 16px; aspect-ratio: 16/9; border: 1px solid var(--glass-brd); }
 .current-wallpaper img { width: 100%; height: 100%; object-fit: cover; }
 .wallpaper-overlay { position: absolute; inset: 0; display: flex; align-items: flex-end; padding: 12px; background: linear-gradient(transparent, rgba(0,0,0,.5)); color: #fff; font-size: 13px; }
@@ -1157,34 +1154,6 @@ textarea { resize: vertical; }
 .history-item:hover { transform: scale(1.04); border-color: var(--accent); }
 .history-item img { width: 100%; height: 100%; object-fit: cover; }
 .history-item.active { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-glow); }
-
-/* ============================================================
-   Drop面板
-   ============================================================ */
-.airDrop-upload-area { border: 1px dashed var(--glass-brd); border-radius: var(--r-sm); padding: 28px 16px; text-align: center; cursor: pointer; color: var(--text-2); transition: background .2s, border-color .2s, color .2s; margin-bottom: 16px; }
-.airDrop-upload-area:hover, .airDrop-upload-area.dragover { background: var(--accent-08); border-color: var(--accent); color: var(--text); }
-.airDrop-upload-icon { font-size: 32px; color: var(--accent); margin-bottom: 10px; }
-.airDrop-upload-text { font-size: 14px; font-weight: 600; }
-.airDrop-upload-hint { font-size: 12px; color: var(--text-3); margin-top: 4px; }
-.airDrop-duration-row { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; font-size: 13px; color: var(--text-2); }
-.airDrop-duration-row select { flex: 1; }
-.airDrop-progress { margin-bottom: 16px; }
-.airDrop-progress-bar { height: 6px; border-radius: 99px; background: var(--accent); transition: width .2s; }
-.airDrop-progress-text { font-size: 12px; color: var(--text-3); display: block; margin-top: 6px; }
-.airDrop-list-header { display: flex; align-items: center; justify-content: space-between; font-size: 14px; font-weight: 700; margin-bottom: 10px; }
-.airDrop-count { font-size: 12px; color: var(--accent); background: var(--accent-12); padding: 2px 9px; border-radius: 99px; }
-.airDrop-list { display: flex; flex-direction: column; gap: 8px; }
-.airDrop-empty { color: var(--text-3); font-size: 13px; text-align: center; padding: 20px; }
-.airDrop-item { display: flex; align-items: center; gap: 12px; padding: 11px 13px; border-radius: 14px; background: var(--surface); }
-.airDrop-item-icon { width: 38px; height: 38px; border-radius: 11px; background: var(--accent-12); color: var(--accent); display: flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0; }
-.airDrop-item-info { flex: 1; min-width: 0; }
-.airDrop-item-name { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.airDrop-item-meta { font-size: 12px; color: var(--text-3); display: flex; gap: 8px; }
-.airDrop-item-timer { color: var(--warn); }
-.airDrop-item-actions { display: flex; gap: 4px; }
-.airDrop-item-actions button { width: 32px; height: 32px; border-radius: 10px; display: flex; align-items: center; justify-content: center; color: var(--text-2); transition: background .2s, color .2s; }
-.airDrop-item-actions button:hover { background: var(--surface-hover); color: var(--text); }
-.airDrop-item-actions .adl-delete:hover { background: var(--accent-12); color: var(--danger); }
 
 /* ============================================================
    右键菜单

@@ -1,13 +1,9 @@
-import { LocalStore, ChromeStore, CloudStore, type Backend } from './api';
+import { LocalStore, CloudStore, type Backend } from './api';
 import type { NavItem, Engine, Todo, Note, ClipboardItem, DnsEntry, ToolConfig, FrequentVisits, RecentVisit, HomeWidgetConfig } from './types';
 
-// 是否运行在 Chrome 扩展环境（有 chrome.storage 即为扩展）
-export const isExtension: boolean =
-    typeof (globalThis as any).chrome !== 'undefined' && !!(globalThis as any).chrome.storage;
-
-// 后端按运行环境自动选择：扩展走本地存储，web 走服务端 API
+// 本地预览使用浏览器存储，Cloudflare Worker 部署使用 D1 同步。
 export let isGuestMode = false;
-export let api: Backend = isExtension ? new ChromeStore() : (import.meta.env.PROD ? new CloudStore() : new LocalStore());
+export let api: Backend = import.meta.env.PROD ? new CloudStore() : new LocalStore();
 
 export function selectGuestMode(): void {
     isGuestMode = true;
@@ -81,31 +77,6 @@ const handlers: RemoteHandler[] = [];
 
 export function registerRemoteHandler(h: RemoteHandler): void {
     handlers.push(h);
-}
-
-// ===== 跨标签页 / 多设备同步 =====
-// web 版：服务端 SSE 推送
-// 扩展版：chrome.storage.onChanged 事件（本机多标签页实时同步）
-function dispatch(type: string, key: string, data: any): void {
-    handlers.forEach(h => h(type, key, data));
-}
-
-function initChromeSync(): void {
-    const c = (globalThis as any).chrome;
-    if (!c || !c.storage || !c.storage.onChanged) return;
-    c.storage.onChanged.addListener((changes: any, area: string) => {
-        if (area !== 'local') return;
-        for (const key of Object.keys(changes)) {
-            const newValue = changes[key] ? changes[key].newValue : null;
-            dispatch('kv', key, newValue);
-            if (key === 'nav') dispatch('nav_change', '', newValue);
-            if (key === 'engines') dispatch('engine_change', '', newValue);
-        }
-    });
-}
-
-export function initSync(): void {
-    if (isExtension) initChromeSync();
 }
 
 // DNS 映射：把域名替换成内网 IP

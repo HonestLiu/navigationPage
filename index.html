@@ -529,11 +529,6 @@
         <i class="fas fa-image"></i>
     </button>
 
-    <!-- Drop按钮 -->
-    <button class="airDrop-fab" id="airDropFab" title="Drop">
-        <i class="fas fa-paper-plane"></i>
-    </button>
-
     <!-- 设置面板 -->
     <div class="settings-panel" id="settingsPanel">
         <div class="settings-backDrop" id="closeSettings"></div>
@@ -1015,48 +1010,6 @@
         </div>
     </div>
     <input type="file" id="wallpaperFileInput" accept="image/*" style="display: none;">
-
-    <!-- Drop面板 -->
-    <div class="airDrop-panel" id="airDropPanel">
-        <div class="airDrop-header">
-            <div class="airDrop-title">
-                <i class="fas fa-paper-plane"></i>
-                <h3>Drop</h3>
-            </div>
-            <button class="close-btn" id="closeAirDrop">
-                <i class="fas fa-times"></i>
-            </button>
-        </div>
-        <div class="airDrop-content">
-            <div class="airDrop-upload-area" id="airDropUploadArea">
-                <input type="file" id="airDropFileInput" multiple style="display:none">
-                <div class="airDrop-upload-icon">
-                    <i class="fas fa-paper-plane"></i>
-                </div>
-                <div class="airDrop-upload-text">点击或拖拽文件到此处上传</div>
-                <div class="airDrop-upload-hint">文件将在选定时间后自动删除</div>
-            </div>
-            <div class="airDrop-duration-row">
-                <label>保留时间</label>
-                <select id="airDropDuration">
-                    <option value="300">5 分钟</option>
-                    <option value="1800">30 分钟</option>
-                    <option value="3600" selected>1 小时</option>
-                    <option value="86400">24 小时</option>
-                    <option value="604800">7 天</option>
-                </select>
-            </div>
-            <div class="airDrop-progress" id="airDropProgress" style="display:none;">
-                <div class="airDrop-progress-bar" id="airDropProgressBar"></div>
-                <span id="airDropProgressText">上传中...</span>
-            </div>
-            <div class="airDrop-list-header">
-                <span>文件列表</span>
-                <span class="airDrop-count" id="airDropCount">0</span>
-            </div>
-            <div class="airDrop-list" id="airDropList"></div>
-        </div>
-    </div>
 
     <div class="command-palette" id="commandPalette" aria-hidden="true">
         <section class="command-panel" role="dialog" aria-modal="true" aria-label="快捷指令">
